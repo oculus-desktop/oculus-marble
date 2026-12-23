@@ -20,7 +20,7 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(d))); self.end_headers(); self.wfile.write(d)
     def do_GET(self):
         if self.path == "/v1/models":
-            self.send_json({"data": [{"id": "qwen2.5-0.5b"}]})
+            self.send_json({"data": [{"id": os.environ.get("FRONT_ID", "qwen2.5-0.5b")}]})
         elif self.path == "/oculus/v1/catalog":
             self.send_json({"models": [{"id": os.environ.get("FRONT_ID", "qwen2.5-0.5b"), "name": os.environ.get("FRONT_NAME", "Qwen2.5 0.5B"), "kind": "chat"}]})
         else:
