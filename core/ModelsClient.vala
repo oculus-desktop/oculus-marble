@@ -78,6 +78,47 @@ public class ModelsClient : Object {
 
     private Soup.Session session;
 
+    // Who is asking, for the per-app choices the service keeps (a Flatpak is recognised by the service itself; a native app is
+    // named here). Set by AskPanel from its app ID.
+    public string app_id { get; set; default = ""; }
+    // The question is about private content (a private browser window, encrypted mail): the service never sends it to a cloud
+    // provider, whatever else is agreed.
+    public bool private_content { get; set; default = false; }
+    // The person agreed, in the consent sheet, to send the next request to a model outside this computer
+    public bool consent_given { get; set; default = false; }
+
+    // Tells the service who is asking and what the person agreed to. Only requests for a model outside this computer
+    // carry the agreement; it applies to one request.
+    private void stamp (Soup.Message msg, ChatModel model) {
+        var h = msg.get_request_headers ();
+        if (app_id != "") h.append ("X-Oculus-App", app_id);
+        if (private_content) h.append ("X-Oculus-Private", "1");
+        if (!model.is_local && consent_given) h.append ("X-Oculus-Consent", "yes");
+    }
+
+    // A refusal from the service comes with words that name the provider; use them. AI being off is its own case.
+    private async void refuse (Soup.Message msg, InputStream input, Cancellable? cancel) throws Error {
+        string? text = null;
+        string? kind = null;
+        try {
+            var buf = new uint8[16384];
+            var n = yield input.read_async (buf, Priority.DEFAULT, cancel);
+            if (n > 0) {
+                var parser = new Json.Parser ();
+                parser.load_from_data ((string) buf[0:n]);
+                var e = parser.get_root ().get_object ().get_object_member ("error");
+                if (e.has_member ("message")) text = e.get_string_member ("message");
+                if (e.has_member ("type")) kind = e.get_string_member ("type");
+            }
+        } catch (IOError.CANCELLED e) {
+            throw e;
+        } catch (Error e) {
+            // No readable body: the generic words below
+        }
+        if (msg.status_code == 403 && (kind == null || kind == "ai_disabled")) throw new ModelsError.DISABLED ("AI is turned off.");
+        throw new ModelsError.FAILED ("%s", text ?? "The model could not answer (%u).".printf (msg.status_code));
+    }
+
     public ModelsClient (string? socket_path = null) {
         var path = socket_path ?? Environment.get_variable ("OCULUS_MODELS_SOCKET")
             ?? Path.build_filename (Environment.get_user_runtime_dir (), "oculus-models", "api.sock");
@@ -187,6 +228,7 @@ public class ModelsClient : Object {
 
         var msg = new Soup.Message ("POST", "http://localhost/v1/chat/completions");
         msg.set_request_body_from_bytes ("application/json", new Bytes (gen.to_data (null).data));
+        stamp (msg, model);
         InputStream input;
         try {
             input = yield session.send_async (msg, Priority.DEFAULT, cancel);
@@ -195,12 +237,7 @@ public class ModelsClient : Object {
         } catch (Error e) {
             throw new ModelsError.UNAVAILABLE ("The model service is not running: %s", e.message);
         }
-        if (msg.status_code == 403) {
-            throw new ModelsError.DISABLED ("AI is turned off.");
-        }
-        if (msg.status_code != 200) {
-            throw new ModelsError.FAILED ("The model could not answer (%u).", msg.status_code);
-        }
+        if (msg.status_code != 200) yield refuse (msg, input, cancel);
 
         var lines = new DataInputStream (input);
         var whole = new StringBuilder ();
@@ -243,6 +280,7 @@ public class ModelsClient : Object {
 
         var msg = new Soup.Message ("POST", "http://localhost/v1/chat/completions");
         msg.set_request_body_from_bytes ("application/json", new Bytes (gen.to_data (null).data));
+        stamp (msg, model);
         InputStream input;
         try {
             input = yield session.send_async (msg, Priority.DEFAULT, cancel);
@@ -251,8 +289,7 @@ public class ModelsClient : Object {
         } catch (Error e) {
             throw new ModelsError.UNAVAILABLE ("The model service is not running: %s", e.message);
         }
-        if (msg.status_code == 403) throw new ModelsError.DISABLED ("AI is turned off.");
-        if (msg.status_code != 200) throw new ModelsError.FAILED ("The model could not answer (%u).", msg.status_code);
+        if (msg.status_code != 200) yield refuse (msg, input, cancel);
 
         var reply = new ChatReply ();
         var whole = new StringBuilder ();

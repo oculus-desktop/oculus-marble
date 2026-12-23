@@ -21,6 +21,29 @@ async void run_tests (MainLoop loop) {
         check (whole == "echo:say hello", "answer was '" + whole + "'");
         check (pieces.length >= 2, "the answer did not arrive in pieces (%u)".printf (pieces.length));
 
+        // A model outside this computer: the service wants to know who asks and that the person agreed, and refuses private
+        // content; its words (which name the provider) reach the caller
+        var cloud = new Marble.ChatModel ("claude:model", "Claude", "chat");
+        cloud.origin = "cloud:anthropic";
+        client.app_id = "org.example.App";
+        try {
+            yield client.ask (cloud, null, "hi", null);
+            check (false, "a cloud model answered without the person's agreement");
+        } catch (Marble.ModelsError.FAILED e) {
+            check (e.message.contains ("Anthropic"), "the refusal did not name the provider: " + e.message);
+        }
+        client.consent_given = true;
+        check ((yield client.ask (cloud, null, "hi", null)) == "echo:hi", "the agreed cloud request did not go through");
+        client.private_content = true;
+        try {
+            yield client.ask (cloud, null, "hi", null);
+            check (false, "private content went to a cloud model");
+        } catch (Marble.ModelsError.FAILED e) {
+            check (e.message.contains ("private"), "the private refusal said: " + e.message);
+        }
+        client.private_content = false;
+        client.app_id = "";
+
         // The completion model is the "completion" one, never picked by Ask
         var coder = yield client.find_completion_model ();
         check (coder.id == "coder" && coder.fim_middle == "<M>", "completion model was " + coder.id);

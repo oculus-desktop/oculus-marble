@@ -101,6 +101,13 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
     // The app's ID, which the person's model choices are kept under. It defaults to the application's own.
     public string app_id { get; set; default = ""; }
 
+    // Set while what is asked about is private (a private browser window, encrypted mail): the service then refuses every
+    // model outside this computer, whatever the person agreed to.
+    public bool private_content {
+        get { return client.private_content; }
+        set { client.private_content = value; }
+    }
+
     private ModelPrefs prefs {
         get {
             if (prefs_cache == null) {
@@ -679,6 +686,7 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
         status.label = _("Thinking…");
         status.visible = true;
 
+        client.app_id = prefs.app_id;
         var prompt = context_text != "" ? "%s\n\n---\n%s".printf (q, context_text) : q;
         if (!model.is_local && !(yield agreed_to_send (context_text))) {
             answer_box.visible = false;
@@ -686,6 +694,8 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
             update_buttons ();
             return;
         }
+        // What the person just agreed to (or agreed to for good) rides along on this one request
+        client.consent_given = !model.is_local;
         try {
             ModelsClient.DeltaFunc show_piece = (piece) => {
                 status.visible = false;

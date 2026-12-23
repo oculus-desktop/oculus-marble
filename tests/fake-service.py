@@ -45,6 +45,17 @@ class H(http.server.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/v1/completions":  # echoes the prompt and the stop list, so a test can see what was sent
             return self.send_json({"choices": [{"text": body["prompt"] + "|" + ",".join(body["stop"]) + "|%d" % body["max_tokens"], "finish_reason": "length" if body["max_tokens"] == 16 else "stop"}]})
+        if body.get("model", "").startswith("claude:"):  # the checks the service makes before a cloud model, in its words
+            def refuse(kind, message):
+                d = json.dumps({"error": {"message": message, "type": kind}}).encode()
+                self.send_response(403); self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(d))); self.end_headers(); self.wfile.write(d)
+            if self.headers.get("X-Oculus-Private"):
+                return refuse("private_content", "This is private, so it is not sent to Anthropic.")
+            if self.headers.get("X-Oculus-App") != "org.example.App":
+                return refuse("cloud_never", "Who is asking is unknown.")
+            if self.headers.get("X-Oculus-Consent") != "yes":
+                return refuse("consent_required", "The person has not agreed to send this to Anthropic yet.")
         text = body["messages"][-1]["content"]
         if os.environ.get("FAKE_LOG"):
             with open(os.environ["FAKE_LOG"], "a") as f:
