@@ -4,6 +4,13 @@ core_test = executable(
     dependencies: [marble_core_dep],
     vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1'],
 )
+prefs_test = executable(
+    'prefs-test',
+    'PrefsTest.vala',
+    dependencies: [marble_core_dep],
+    vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1'],
+)
+test('prefs', find_program('bash'), args: [files('prefs-test.sh'), prefs_test, meson.current_source_dir()], timeout: 60)
 python = find_program('python3', required: false)
 if python.found()
     test('core', find_program('bash'), args: [files('core-test.sh'), core_test, meson.current_source_dir()], timeout: 60)

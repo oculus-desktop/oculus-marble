@@ -528,6 +528,7 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
     // Finds the models to offer and the one to ask, and says so when there is none
     private async void refresh_model () {
         try {
+            prefs.reload ();
             models = yield client.list_models ();
             // The person's choice for this app, when it is still installed and the app may use it; otherwise the first
             // model that stays on this computer
