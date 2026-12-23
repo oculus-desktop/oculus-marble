@@ -16,13 +16,15 @@ class H(http.server.BaseHTTPRequestHandler):
         elif os.environ.get("FAKE_AI_OFF") is not None:
             self.send_response(403); self.send_header("Content-Length", "0"); self.end_headers()
         elif self.path == "/v1/models":
-            self.send_json({"data": [{"id": "ace"}, {"id": "tiny"}]})
+            self.send_json({"data": [{"id": "ace"}, {"id": "coder"}, {"id": "tiny"}]})
         elif self.path == "/oculus/v1/catalog":
-            self.send_json({"models": [{"id": "ace", "name": "Music", "kind": "music"}, {"id": "tiny", "name": "Tiny", "kind": "chat"}]})
+            self.send_json({"models": [{"id": "ace", "name": "Music", "kind": "music"}, {"id": "coder", "name": "Coder", "kind": "completion", "fim": {"prefix": "<P>", "suffix": "<S>", "middle": "<M>"}}, {"id": "tiny", "name": "Tiny", "kind": "chat"}]})
         else:
             self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers()
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/v1/completions":  # echoes the prompt and the stop list, so a test can see what was sent
+            return self.send_json({"choices": [{"text": body["prompt"] + "|" + ",".join(body["stop"]) + "|%d" % body["max_tokens"]}]})
         text = body["messages"][-1]["content"]
         self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Transfer-Encoding", "chunked"); self.end_headers()
         def chunk(s):

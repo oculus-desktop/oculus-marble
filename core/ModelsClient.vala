@@ -25,6 +25,19 @@ public class ChatModel : Object {
     }
 }
 
+// A model that completes code in the middle of a file: the prompt is the text before the cursor, the text after it and
+// the model's own marker tokens (from the catalog), and the answer is what goes between.
+public class CompletionModel : Object {
+    public string id { get; construct; }
+    public string fim_prefix { get; construct; }
+    public string fim_suffix { get; construct; }
+    public string fim_middle { get; construct; }
+
+    public CompletionModel (string id, string fim_prefix, string fim_suffix, string fim_middle) {
+        Object (id: id, fim_prefix: fim_prefix, fim_suffix: fim_suffix, fim_middle: fim_middle);
+    }
+}
+
 // What an app needs from the desktop's model service (oculus-models, ADR 0041): which chat model to use, an answer that
 // arrives in pieces, and where the model runs. Nothing leaves the computer: the service's socket is private to the user.
 public class ModelsClient : Object {
@@ -79,7 +92,7 @@ public class ModelsClient : Object {
                 var kind = o.get_string_member ("kind");
                 var model = new ChatModel (id, o.get_string_member ("name"), kind);
                 if (kind == "chat" || kind == "coding") return model;
-                if (fallback == null && kind != "music" && kind != "image" && kind != "video") fallback = model;
+                if (fallback == null && kind != "music" && kind != "image" && kind != "video" && kind != "completion") fallback = model;
             }
         } catch (ModelsError.UNAVAILABLE e) {
             throw e;
@@ -150,6 +163,64 @@ public class ModelsClient : Object {
             }
         }
         return whole.str;
+    }
+
+    // The installed model to complete code with: one the catalog marks "completion" and gives fill-in-the-middle tokens
+    public async CompletionModel find_completion_model (Cancellable? cancel = null) throws Error {
+        var installed = new GenericArray<string> ();
+        foreach (var n in (yield get_json ("/v1/models", cancel)).get_object ().get_array_member ("data").get_elements ()) {
+            installed.add (n.get_object ().get_string_member ("id"));
+        }
+        foreach (var n in (yield get_json ("/oculus/v1/catalog", cancel)).get_object ().get_array_member ("models").get_elements ()) {
+            var o = n.get_object ();
+            var id = o.get_string_member ("id");
+            if (o.get_string_member ("kind") != "completion" || !o.has_member ("fim")) continue;
+            bool is_installed = false;
+            foreach (var i in installed.data) {
+                if (i == id) is_installed = true;
+            }
+            if (!is_installed) continue;
+            var fim = o.get_object_member ("fim");
+            return new CompletionModel (id, fim.get_string_member ("prefix"), fim.get_string_member ("suffix"),
+                                        fim.get_string_member ("middle"));
+        }
+        throw new ModelsError.NO_MODEL ("No completion model is installed.");
+    }
+
+    // The text that goes between prefix and suffix, at most max_tokens long, stopping at the model's own markers. Nothing
+    // is streamed: a completion is a few tokens and is shown whole. Cancelling stops the model.
+    public async string complete (CompletionModel model, string prefix, string suffix, int max_tokens = 64,
+                                  Cancellable? cancel = null) throws Error {
+        var b = new Json.Builder ();
+        b.begin_object ();
+        b.set_member_name ("model").add_string_value (model.id);
+        b.set_member_name ("prompt").add_string_value (model.fim_prefix + prefix + model.fim_suffix + suffix + model.fim_middle);
+        b.set_member_name ("max_tokens").add_int_value (max_tokens);
+        b.set_member_name ("temperature").add_double_value (0);
+        b.set_member_name ("stream").add_boolean_value (false);
+        b.set_member_name ("stop").begin_array ();
+        b.add_string_value (model.fim_prefix).add_string_value (model.fim_suffix).add_string_value (model.fim_middle);
+        b.end_array ().end_object ();
+        var gen = new Json.Generator ();
+        gen.root = b.get_root ();
+
+        var msg = new Soup.Message ("POST", "http://localhost/v1/completions");
+        msg.set_request_body_from_bytes ("application/json", new Bytes (gen.to_data (null).data));
+        Bytes reply;
+        try {
+            reply = yield session.send_and_read_async (msg, Priority.DEFAULT, cancel);
+        } catch (IOError.CANCELLED e) {
+            throw e;
+        } catch (Error e) {
+            throw new ModelsError.UNAVAILABLE ("The model service is not running: %s", e.message);
+        }
+        if (msg.status_code == 403) throw new ModelsError.DISABLED ("AI is turned off.");
+        if (msg.status_code != 200) throw new ModelsError.FAILED ("The model could not complete (%u).", msg.status_code);
+        var parser = new Json.Parser ();
+        parser.load_from_data ((string) reply.get_data (), (ssize_t) reply.get_size ());
+        var choices = parser.get_root ().get_object ().get_array_member ("choices");
+        if (choices.get_length () == 0) return "";
+        return choices.get_object_element (0).get_string_member ("text");
     }
 
     // True only when the service answers and says AI is turned off. An app hides its AI features then. A service that is not
