@@ -11,7 +11,7 @@ marble_core = library(
     'marble-core-1',
     'ModelsClient.vala',
     'AiGate.vala',
-    dependencies: core_deps,
+    dependencies: core_deps + [meson.get_compiler('vala').find_library('posix')],
     vala_header: 'marble-core.h',
     vala_vapi: 'marble-core-1.vapi',
     vala_gir: 'MarbleCore-1.gir',
