@@ -1,6 +1,6 @@
 # Marble
 
-Oculus-specific widgets and helpers that apps share, the way Granite carries elementary's (ADR 0039). One repository, one
+Oculus-specific widgets and helpers that apps share, the way Granite carries elementary's (ADR 0041). One repository, one
 package per Granite major, and a toolkit-free part under all of them.
 
 | Part | Package | Status |

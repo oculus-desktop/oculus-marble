@@ -25,7 +25,7 @@ public class ChatModel : Object {
     }
 }
 
-// What an app needs from the desktop's model service (oculus-models, ADR 0039): which chat model to use, an answer that
+// What an app needs from the desktop's model service (oculus-models, ADR 0041): which chat model to use, an answer that
 // arrives in pieces, and where the model runs. Nothing leaves the computer: the service's socket is private to the user.
 public class ModelsClient : Object {
     public delegate void DeltaFunc (string text);
