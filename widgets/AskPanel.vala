@@ -236,6 +236,9 @@ public class AskPanel : Gtk.Box {
         load_style ();
         css (this, "marble-ask");
         spacing = 12;
+        // The entry below wants all the width there is. Without this the panel says so to its parents, and a closed
+        // Gtk.Revealer around it takes that width from the window (the strip found in Terminal, Lectern, Cellmere).
+        hexpand = false;
 
         var title = new Gtk.Label (_("Ask")) { xalign = 0 };
         css (title, "marble-title");
