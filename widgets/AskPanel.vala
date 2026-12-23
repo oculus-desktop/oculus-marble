@@ -27,6 +27,11 @@ public class AskPanel : Gtk.Box {
 
     // When set, it supplies context_text at the moment of each question
     public ContextFunc? context_func { get; set; default = null; }
+    // The panel only answers questions: no answer can be taken into the document, so there is no accept button
+    public bool read_only { get; set; default = false; }
+    // True while a question is being asked about a selection (needs_context, unless the quick ask said otherwise).
+    // An app's context_func reads it to decide what to hand over: the selection, or something wider.
+    public bool needs_selection { get; private set; default = false; }
     // The panel is about a selection: with none, it says so instead of asking
     public bool needs_context { get; set; default = false; }
     // Said when needs_context is set and there is nothing selected
@@ -124,6 +129,7 @@ public class AskPanel : Gtk.Box {
     private bool service_missing = false;
     private bool applies = true;
     private string? system_override = null;
+    private bool? needs_override = null;
 
     public AskPanel () {
         Object (orientation: Gtk.Orientation.VERTICAL, spacing: 8);
@@ -148,21 +154,29 @@ public class AskPanel : Gtk.Box {
 
     // One quick question. With applies false the answer is only for reading (an explanation): the panel shows no
     // accept button for it. A different system prompt can go with it.
-    public void add_quick_ask (string label, string question, bool applies = true, string? system = null) {
+    // With needs false the question works without a selection (writing something new).
+    public void add_quick_ask (string label, string question, bool applies = true, string? system = null, bool? needs = null) {
         var b = new Gtk.Button.with_label (label);
         css (b, "marble-chip");
-        b.clicked.connect (() => ask (question, applies, system));
+        b.clicked.connect (() => ask (question, applies, system, needs));
         b.visible = true;
         put_chip (quick, b);
         quick.visible = true;
     }
 
     // Asks about the current context_text. Apps can call this from a menu item with a ready question.
-    public void ask (string question, bool applies = true, string? system = null) {
+    public void ask (string question, bool applies = true, string? system = null, bool? needs = null) {
         entry.text = question;
         this.applies = applies;
         this.system_override = system;
+        this.needs_override = needs;
         run.begin (question);
+    }
+
+    // Tells the person something about the suggestion (for example that it was not taken because the text changed)
+    public void notice (string text) {
+        status.label = text;
+        status.visible = true;
     }
 
     public void clear () {
@@ -340,6 +354,7 @@ public class AskPanel : Gtk.Box {
     private void ask_typed () {
         applies = true;
         system_override = null;
+        needs_override = null;
         run.begin (entry.text);
     }
 
@@ -415,6 +430,7 @@ public class AskPanel : Gtk.Box {
         }
         cancel = new Cancellable ();
         update_buttons ();
+        needs_selection = needs_override ?? needs_context;
         if (context_func != null) {
             // The app answers when it has read the context; the Idle keeps the answer from racing the yield
             string got = "";
@@ -426,7 +442,7 @@ public class AskPanel : Gtk.Box {
             yield;
             context_text = got;
         }
-        if (needs_context && context_text.strip () == "") {
+        if (needs_selection && context_text.strip () == "") {
             status.label = no_context_message != "" ? no_context_message : _("Select something first.");
             status.visible = true;
             answer_box.visible = false;
@@ -437,8 +453,9 @@ public class AskPanel : Gtk.Box {
         answer.buffer.text = "";
         answer_box.visible = true;
         accept_button.sensitive = false;
-        accept_button.visible = applies;
-        reject_button.label = applies ? _("Dismiss") : _("Done");
+        var takeable = applies && !read_only;
+        accept_button.visible = takeable;
+        reject_button.label = takeable ? _("Dismiss") : _("Done");
         status.label = _("Thinking…");
         status.visible = true;
 
