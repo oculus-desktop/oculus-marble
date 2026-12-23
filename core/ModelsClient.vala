@@ -10,7 +10,7 @@ public errordomain ModelsError {
     UNAVAILABLE,
     // It runs, but no chat model is installed
     NO_MODEL,
-    // AI is turned off (Settings, AI): the service refuses everything
+    // AI is turned off (AI Settings): the service refuses everything
     DISABLED,
     FAILED
 }

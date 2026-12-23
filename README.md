@@ -22,7 +22,7 @@ runs (D-Bus `GetLoaded`). It reports a missing service (`UNAVAILABLE`) and a mis
 `Marble.AskPanel` is the panel Quill, Cellmere, Lectern, Web and Mail use. The app sets `system_prompt` (how to behave),
 `context_text` (the selection or the part the person chose to share, sent only when they click Ask), `hint` and
 `accept_label`, and listens for `accepted (text)` and `rejected ()`. **The panel never changes a document**: accepting is
-the app's decision, through its own undo. With no model or no service it shows a prompt that opens Settings, AI. The line
+the app's decision, through its own undo. With no model or no service it shows a prompt that opens AI Settings. The line
 under the answer names the model and where it runs.
 
 ## One source, two toolkits

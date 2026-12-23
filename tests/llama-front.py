@@ -22,7 +22,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path == "/v1/models":
             self.send_json({"data": [{"id": "qwen2.5-0.5b"}]})
         elif self.path == "/oculus/v1/catalog":
-            self.send_json({"models": [{"id": "qwen2.5-0.5b", "name": "Qwen2.5 0.5B", "kind": "chat"}]})
+            self.send_json({"models": [{"id": os.environ.get("FRONT_ID", "qwen2.5-0.5b"), "name": os.environ.get("FRONT_NAME", "Qwen2.5 0.5B"), "kind": "chat"}]})
         else:
             self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers()
     def do_POST(self):

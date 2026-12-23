@@ -403,13 +403,13 @@ public class AskPanel : Gtk.Box {
             model = null;
             service_missing = false;
             placeholder_title.label = _("Get a Model");
-            placeholder_text.label = _("Ask runs on a model that lives on this computer. Install one in Settings, AI.");
+            placeholder_text.label = _("Ask runs on a model that lives on this computer. Install one in AI Settings.");
             stack.visible_child_name = "placeholder";
         } catch (Error e) {
             model = null;
             service_missing = true;
             placeholder_title.label = _("Turn on AI");
-            placeholder_text.label = _("The model service is not running. Open Settings, AI to check it.");
+            placeholder_text.label = _("The model service is not running. Open AI Settings to check it.");
             stack.visible_child_name = "placeholder";
         }
     }

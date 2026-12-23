@@ -6,7 +6,7 @@
 namespace Marble {
 
 // Whether an app should show its AI features at all. The setting is global and per user (com.oculusdesktop.ai, key
-// "enabled", changed in Settings, AI; Family turns it off for a child account). When AI is off, `available` is false and
+// "enabled", changed in AI Settings; Family turns it off for a child account). When AI is off, `available` is false and
 // the app leaves its AI buttons, menu items and panes out of sight: nothing says they exist. It starts false, so nothing
 // flashes up before the answer is known.
 //
