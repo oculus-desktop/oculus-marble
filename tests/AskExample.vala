@@ -6,7 +6,10 @@ public class ExampleApp : Gtk.Application {
 
     protected override void activate () {
         Granite.init ();
-        var window = new Gtk.ApplicationWindow (this) { title = "Ask", default_width = 420, default_height = 460 };
+        if (Environment.get_variable ("ASK_DARK") != null) {
+            Gtk.Settings.get_default ().gtk_application_prefer_dark_theme = true;
+        }
+        var window = new Gtk.ApplicationWindow (this) { title = "Ask", default_width = 340, default_height = 560 };
         var panel = new Marble.AskPanel () {
             system_prompt = "You rewrite text. Reply with the new text only.",
             context_text = "The meeting is on the third of May at noon.",
