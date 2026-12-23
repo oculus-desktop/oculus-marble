@@ -34,6 +34,30 @@ async void run_tests (MainLoop loop) {
         yield client.complete_marked (coder, "a", "b", 17, null, out cut);
         check (!cut, "a finished completion was marked as cut");
 
+        // The list for the model switcher: chat and coding models only, each with where it runs
+        var list = yield client.list_models ();
+        check (list.length == 2, "the list had %u models".printf (list.length));
+        check (list[0].id == "tiny" && list[0].device == "npu" && !list[0].tools && list[0].is_local, "first entry was " + list[0].id);
+        check (list[1].id == "mid" && list[1].device == "gpu" && list[1].tools && list[1].provider == "oculus", "second entry was " + list[1].id);
+
+        // What the person chose for an app: a model, how cloud models are treated, and what they agreed to for good
+        var prefs_path = Path.build_filename (DirUtils.make_tmp ("marble-prefs-XXXXXX"), "prefs.ini");
+        var prefs = new Marble.ModelPrefs ("org.example.App", prefs_path);
+        check (prefs.chosen_model () == null, "a model was chosen before the person picked one");
+        check (prefs.cloud_policy () == Marble.CloudPolicy.ASK, "the default policy is not Ask each time");
+        prefs.choose_model ("mid");
+        check (new Marble.ModelPrefs ("org.example.App", prefs_path).chosen_model () == "mid", "the choice was not kept");
+        check (new Marble.ModelPrefs ("org.example.Other", prefs_path).chosen_model () == null, "a choice leaked to another app");
+        var away = new Marble.ChatModel ("c", "Claude", "chat");
+        away.origin = "cloud:anthropic";
+        check (prefs.allows (list[0]) && !prefs.needs_consent (list[0]), "a model on this computer needs consent");
+        check (prefs.allows (away) && prefs.needs_consent (away), "a cloud model did not ask first");
+        prefs.remember_consent ("cloud:anthropic");
+        check (!prefs.needs_consent (away), "a remembered agreement was asked again");
+        prefs.set_cloud_policy (Marble.CloudPolicy.NEVER);
+        check (!prefs.allows (away) && prefs.allows (list[1]), "Never did not keep a cloud model out, or blocked a local one");
+        FileUtils.unlink (prefs_path);
+
         // Cancelling stops the answer
         var cancel = new Cancellable ();
         try {

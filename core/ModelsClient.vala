@@ -23,6 +23,20 @@ public class ChatModel : Object {
     public bool small { get; set; default = false; }
     // From the catalog: the model can call tools (the NPU helper answers in words only)
     public bool tools { get; set; default = false; }
+    // Who serves it ("oculus" for the models on this computer; a paired computer or a cloud provider later)
+    public string provider { get; set; default = "oculus"; }
+    // Where it runs: "local", "paired:<computer>" or "cloud:<provider>". Anything but "local" leaves this computer.
+    public string origin { get; set; default = "local"; }
+    // Where it would run on this computer: npu, gpu, gpu-offload or cpu ("" when not known or not local)
+    public string device { get; set; default = ""; }
+
+    public bool is_local {
+        get { return origin == "local"; }
+    }
+
+    public bool is_cloud {
+        get { return origin.has_prefix ("cloud:"); }
+    }
 
     public ChatModel (string id, string name, string kind) {
         Object (id: id, name: name, kind: kind);
@@ -124,6 +138,33 @@ public class ModelsClient : Object {
         }
         if (fallback != null) return fallback;
         throw new ModelsError.NO_MODEL ("No chat model is installed.");
+    }
+
+    // The models the person can pick between, from the service's list route: installed chat and coding models, each saying
+    // who serves it and where it runs. An older service without the route gives the models it has, all on this computer.
+    public async GenericArray<ChatModel> list_models (Cancellable? cancel = null) throws Error {
+        var models = new GenericArray<ChatModel> ();
+        Json.Node root;
+        try {
+            root = yield get_json ("/oculus/v1/models", cancel);
+        } catch (ModelsError.FAILED e) {
+            models.add (yield find_chat_model (cancel));
+            return models;
+        }
+        foreach (var n in root.get_object ().get_array_member ("models").get_elements ()) {
+            var o = n.get_object ();
+            var kind = o.get_string_member ("kind");
+            if (kind != "chat" && kind != "coding") continue;
+            var model = new ChatModel (o.get_string_member ("id"), o.get_string_member ("name"), kind);
+            model.small = o.has_member ("small") && o.get_boolean_member ("small");
+            model.tools = !o.has_member ("tools") || o.get_boolean_member ("tools");
+            if (o.has_member ("provider")) model.provider = o.get_string_member ("provider");
+            if (o.has_member ("where")) model.origin = o.get_string_member ("where");
+            if (o.has_member ("device")) model.device = o.get_string_member ("device");
+            models.add (model);
+        }
+        if (models.length == 0) throw new ModelsError.NO_MODEL ("No chat model is installed.");
+        return models;
     }
 
     // Asks one question with an optional system message. Each piece of the answer goes to on_delta as it arrives; the

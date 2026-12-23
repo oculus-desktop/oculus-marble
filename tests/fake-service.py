@@ -24,6 +24,19 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_response(403); self.send_header("Content-Length", "0"); self.end_headers()
         elif self.path == "/v1/models":
             self.send_json({"data": [{"id": "ace"}, {"id": "coder"}, {"id": "tiny"}]})
+        elif self.path == "/oculus/v1/models":
+            small = os.environ.get("FAKE_SMALL") is not None
+            models = [
+                {"id": "tiny", "name": "Qwen3 4B", "kind": "chat", "provider": "oculus", "where": "local", "device": "npu", "small": small, "tools": False},
+                {"id": "mid", "name": "Qwen3 8B", "kind": "chat", "provider": "oculus", "where": "local", "device": "gpu", "small": False, "tools": True},
+                {"id": "coder", "name": "Coder", "kind": "completion", "provider": "oculus", "where": "local", "device": "gpu", "small": False, "tools": False},
+            ]
+            if os.environ.get("FAKE_REMOTE") is not None:  # a paired computer and a cloud provider, as they will be listed
+                models += [
+                    {"id": "shed:devstral", "name": "Devstral Small 2", "kind": "coding", "provider": "oculus", "where": "paired:Workshop PC", "device": "gpu", "small": False, "tools": True},
+                    {"id": "claude:model", "name": "Claude", "kind": "chat", "provider": "anthropic", "where": "cloud:anthropic", "device": "", "small": False, "tools": True},
+                ]
+            self.send_json({"models": models})
         elif self.path == "/oculus/v1/catalog":
             self.send_json({"models": [{"id": "ace", "name": "Music", "kind": "music"}, {"id": "coder", "name": "Coder", "kind": "completion", "fim": {"prefix": "<P>", "suffix": "<S>", "middle": "<M>"}}, {"id": "tiny", "name": "Tiny", "kind": "chat", "small": os.environ.get("FAKE_SMALL") is not None, "tools": os.environ.get("FAKE_TOOLS_OFF") is None}]})
         else:
