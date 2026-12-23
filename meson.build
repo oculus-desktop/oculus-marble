@@ -14,7 +14,7 @@ add_project_arguments('-DGETTEXT_PACKAGE="oculus-marble"', '-DG_LOG_DOMAIN="Marb
 pkg = import('pkgconfig')
 
 # The widget source shared by every toolkit build
-widget_sources = files('widgets/AskPanel.vala', 'widgets/ToolCard.vala')
+widget_sources = files('widgets/AskPanel.vala', 'widgets/ToolCard.vala', 'widgets/ModelPicker.vala', 'widgets/ConsentSheet.vala')
 
 install_data('tools/check-no-app-actions', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
 

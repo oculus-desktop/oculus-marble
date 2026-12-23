@@ -1,6 +1,7 @@
 gtk3_deps = [
     marble_core_dep,
     dependency('gtk+-3.0', version: '>= 3.24'),
+    dependency('granite', version: '>= 6'),
 ]
 
 marble6 = library(
@@ -25,6 +26,6 @@ pkg.generate(
     marble6,
     name: 'marble-6',
     description: 'Oculus Marble widgets for Granite 6 (GTK 3)',
-    requires: ['marble-core-1', 'gtk+-3.0'],
+    requires: ['marble-core-1', 'gtk+-3.0', 'granite'],
     subdirs: 'marble-6'
 )
