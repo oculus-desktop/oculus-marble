@@ -1,0 +1,2 @@
+option('granite', type: 'combo', choices: ['none', '9'], value: '9', description: 'Which Granite to build the widgets for')
+option('examples', type: 'boolean', value: false, description: 'Build the example window used for off-screen screenshots')

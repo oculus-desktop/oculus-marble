@@ -1,0 +1,173 @@
+/*
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ * SPDX-FileCopyrightText: 2026 Oculus Desktop
+ */
+
+namespace Marble {
+
+public errordomain ModelsError {
+    // The model service is not running (and could not be started)
+    UNAVAILABLE,
+    // It runs, but no chat model is installed
+    NO_MODEL,
+    FAILED
+}
+
+public class ChatModel : Object {
+    public string id { get; construct; }
+    public string name { get; construct; }
+    public string kind { get; construct; }
+
+    public ChatModel (string id, string name, string kind) {
+        Object (id: id, name: name, kind: kind);
+    }
+}
+
+// What an app needs from the desktop's model service (oculus-models, ADR 0039): which chat model to use, an answer that
+// arrives in pieces, and where the model runs. Nothing leaves the computer: the service's socket is private to the user.
+public class ModelsClient : Object {
+    public delegate void DeltaFunc (string text);
+
+    private Soup.Session session;
+
+    public ModelsClient (string? socket_path = null) {
+        var path = socket_path ?? Environment.get_variable ("OCULUS_MODELS_SOCKET")
+            ?? Path.build_filename (Environment.get_user_runtime_dir (), "oculus-models", "api.sock");
+        // An answer can take a while to start (the model loads the first time)
+        session = (Soup.Session) Object.new (typeof (Soup.Session),
+            "remote-connectable", new UnixSocketAddress (path),
+            "timeout", 0u, "idle-timeout", 0u, null);
+    }
+
+    private async Json.Node get_json (string path, Cancellable? cancel) throws Error {
+        var msg = new Soup.Message ("GET", "http://localhost" + path);
+        Bytes reply;
+        try {
+            reply = yield session.send_and_read_async (msg, Priority.DEFAULT, cancel);
+        } catch (IOError.CANCELLED e) {
+            throw e;
+        } catch (Error e) {
+            throw new ModelsError.UNAVAILABLE ("The model service is not running: %s", e.message);
+        }
+        if (msg.status_code != 200) throw new ModelsError.FAILED ("%s answered %u", path, msg.status_code);
+        var parser = new Json.Parser ();
+        parser.load_from_data ((string) reply.get_data (), (ssize_t) reply.get_size ());
+        return parser.get_root ();
+    }
+
+    // The installed model to ask: the first chat or coding model, else any installed one
+    public async ChatModel find_chat_model (Cancellable? cancel = null) throws Error {
+        var installed = new GenericArray<string> ();
+        foreach (var n in (yield get_json ("/v1/models", cancel)).get_object ().get_array_member ("data").get_elements ()) {
+            installed.add (n.get_object ().get_string_member ("id"));
+        }
+        if (installed.length == 0) throw new ModelsError.NO_MODEL ("No model is installed.");
+
+        ChatModel? fallback = null;
+        try {
+            foreach (var n in (yield get_json ("/oculus/v1/catalog", cancel)).get_object ().get_array_member ("models").get_elements ()) {
+                var o = n.get_object ();
+                var id = o.get_string_member ("id");
+                bool is_installed = false;
+                foreach (var i in installed.data) {
+                    if (i == id) is_installed = true;
+                }
+                if (!is_installed) continue;
+                var kind = o.get_string_member ("kind");
+                var model = new ChatModel (id, o.get_string_member ("name"), kind);
+                if (kind == "chat" || kind == "coding") return model;
+                if (fallback == null && kind != "music" && kind != "image" && kind != "video") fallback = model;
+            }
+        } catch (ModelsError.UNAVAILABLE e) {
+            throw e;
+        } catch (IOError.CANCELLED e) {
+            throw e;
+        } catch (Error e) {
+            debug ("No catalog: %s", e.message);
+        }
+        if (fallback != null) return fallback;
+        throw new ModelsError.NO_MODEL ("No chat model is installed.");
+    }
+
+    // Asks one question with an optional system message. Each piece of the answer goes to on_delta as it arrives; the
+    // whole answer is returned.
+    public async string ask (ChatModel model, string? system, string user, DeltaFunc? on_delta, Cancellable? cancel = null) throws Error {
+        var b = new Json.Builder ();
+        b.begin_object ();
+        b.set_member_name ("model").add_string_value (model.id);
+        b.set_member_name ("stream").add_boolean_value (true);
+        b.set_member_name ("messages").begin_array ();
+        if (system != null && system != "") {
+            b.begin_object ().set_member_name ("role").add_string_value ("system");
+            b.set_member_name ("content").add_string_value (system).end_object ();
+        }
+        b.begin_object ().set_member_name ("role").add_string_value ("user");
+        b.set_member_name ("content").add_string_value (user).end_object ();
+        b.end_array ().end_object ();
+        var gen = new Json.Generator ();
+        gen.root = b.get_root ();
+
+        var msg = new Soup.Message ("POST", "http://localhost/v1/chat/completions");
+        msg.set_request_body_from_bytes ("application/json", new Bytes (gen.to_data (null).data));
+        InputStream input;
+        try {
+            input = yield session.send_async (msg, Priority.DEFAULT, cancel);
+        } catch (IOError.CANCELLED e) {
+            throw e;
+        } catch (Error e) {
+            throw new ModelsError.UNAVAILABLE ("The model service is not running: %s", e.message);
+        }
+        if (msg.status_code != 200) {
+            throw new ModelsError.FAILED ("The model could not answer (%u).", msg.status_code);
+        }
+
+        var lines = new DataInputStream (input);
+        var whole = new StringBuilder ();
+        string? line;
+        while ((line = yield lines.read_line_async (Priority.DEFAULT, cancel)) != null) {
+            if (!line.has_prefix ("data:")) continue;
+            var data = line.substring (5).strip ();
+            if (data == "[DONE]") break;
+            try {
+                var parser = new Json.Parser ();
+                parser.load_from_data (data);
+                var choices = parser.get_root ().get_object ().get_array_member ("choices");
+                if (choices.get_length () == 0) continue;
+                var delta = choices.get_object_element (0).get_object_member ("delta");
+                if (delta.has_member ("content") && !delta.get_null_member ("content")) {
+                    var piece = delta.get_string_member ("content");
+                    whole.append (piece);
+                    if (on_delta != null) on_delta (piece);
+                }
+            } catch (Json.ParserError e) {
+                debug ("Skipping a piece: %s", e.message);
+            }
+        }
+        return whole.str;
+    }
+
+    // Where the model that is loaded now runs: "gpu", "gpu-offload", "cpu" or "npu"; null when none is loaded
+    public async string? loaded_device () {
+        try {
+            var bus = yield Bus.get (BusType.SESSION);
+            var reply = yield bus.call ("com.oculusdesktop.Models1", "/com/oculusdesktop/Models1", "com.oculusdesktop.Models1",
+                                        "GetLoaded", null, new VariantType ("(as)"), DBusCallFlags.NO_AUTO_START, 2000);
+            string[] loaded;
+            reply.get ("(^as)", out loaded);
+            return loaded.length > 1 && loaded[1] != "" ? loaded[1] : null;
+        } catch (Error e) {
+            return null;
+        }
+    }
+
+    public static string describe_device (string device) {
+        switch (device) {
+            case "gpu": return _("on the graphics card");
+            case "gpu-offload": return _("on the graphics card and memory");
+            case "npu": return _("on the neural processor");
+            default: return _("on the processor");
+        }
+    }
+}
+
+}
