@@ -98,6 +98,24 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
         }
     }
 
+    // The app's ID, which the person's model choices are kept under. It defaults to the application's own.
+    public string app_id { get; set; default = ""; }
+
+    private ModelPrefs prefs {
+        get {
+            if (prefs_cache == null) {
+                var id = app_id;
+                if (id == "") {
+                    var app = GLib.Application.get_default ();
+                    id = app != null && app.application_id != null ? app.application_id : "unknown";
+                }
+                prefs_cache = new ModelPrefs (id);
+                prefs_cache.changed.connect (() => refresh_model.begin ());
+            }
+            return prefs_cache;
+        }
+    }
+
 
     // The few places GTK 3 (Granite 6) and GTK 4 (Granite 9) differ. The rest of this file is shared, so the two builds
     // cannot drift apart. GTK4 is defined by the GTK 4 build.
@@ -189,7 +207,9 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
 
     private Gtk.Stack stack;
     private Gtk.Entry entry;
-    private Gtk.Label model_label;
+    private ModelPicker picker;
+    private GenericArray<ChatModel> models = new GenericArray<ChatModel> ();
+    private ModelPrefs? prefs_cache = null;
     private Gtk.FlowBox quick;
     private Gtk.TextView answer;
     private Gtk.Box answer_box;
@@ -341,11 +361,11 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
 
         var title = new Gtk.Label (_("Ask")) { xalign = 0 };
         css (title, "marble-title");
-        model_label = new Gtk.Label ("") { xalign = 0, ellipsize = END };
-        css (model_label, "marble-model");
+        picker = new ModelPicker () { halign = Gtk.Align.START };
+        picker.picked.connect (on_model_picked);
         var heading = new Gtk.Box (VERTICAL, 2);
         put (heading, title);
-        put (heading, model_label);
+        put (heading, picker);
 
         // The send button lives inside the box, and becomes Stop while an answer is coming
         entry = new Gtk.Entry () { hexpand = true, secondary_icon_name = "go-next-symbolic", secondary_icon_activatable = true };
@@ -505,22 +525,32 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
         entry.secondary_icon_sensitive = busy || entry.text.strip () != "";
     }
 
-    // Finds the model to ask, and says so when there is none
+    // Finds the models to offer and the one to ask, and says so when there is none
     private async void refresh_model () {
         try {
-            model = yield client.find_chat_model ();
+            models = yield client.list_models ();
+            // The person's choice for this app, when it is still installed and the app may use it; otherwise the first
+            // model that stays on this computer
+            ChatModel? pick = null;
+            var chosen = prefs.chosen_model ();
+            foreach (var m in models.data) {
+                if (chosen != null && m.id == chosen && prefs.allows (m)) pick = m;
+            }
+            if (pick == null) {
+                foreach (var m in models.data) {
+                    if (pick == null && m.is_local) pick = m;
+                }
+            }
+            model = pick ?? models[0];
             service_missing = false;
-            var device = yield client.loaded_device ();
-            model_label.label = device != null
-                ? _("%s, %s").printf (model.name, ModelsClient.describe_device (device))
-                : _("%s, on this computer").printf (model.name);
+            var device = model.is_local ? yield client.loaded_device () : null;
+            // A model that is not in memory yet still says where it will run
+            if (device != null && model.device == "") model.device = device;
+            picker.set_models (models, model, prefs);
             // A small model says so: it can be wrong, and text inside what it reads can mislead it
-            model_label.tooltip_text = model.small
+            picker.tooltip_text = model.small
                 ? _("A small model. It can be wrong, and text inside what it reads can mislead it. It only answers in words.")
                 : null;
-            if (model.small) {
-                model_label.label = _("%s (small model)").printf (model_label.label);
-            }
             stack.visible_child_name = "ask";
         } catch (ModelsError.DISABLED e) {
             // AI was turned off while the panel was open
@@ -539,6 +569,58 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
             placeholder_text.label = _("The model service is not running. Open AI Settings to check it.");
             stack.visible_child_name = "placeholder";
         }
+    }
+
+    // Opens the list of models, and the list itself (for tests that look at it)
+    public void show_model_list () {
+        picker.open ();
+    }
+
+    public Gtk.Popover model_popover {
+        get { return picker.list_popover; }
+    }
+
+    private void on_model_picked (ChatModel picked) {
+        prefs.choose_model (picked.id);
+        model = picked;
+        picker.set_models (models, model, prefs);
+    }
+
+    // A model that runs outside this computer needs the person's agreement before anything is sent to it, unless they said
+    // not to ask again for this app. The sheet says exactly what would leave.
+    private async bool agreed_to_send (string context) {
+        if (!prefs.allows (model)) {
+            status.label = _("This app is set not to use models that leave this computer.");
+            status.visible = true;
+            return false;
+        }
+        if (!prefs.needs_consent (model)) return true;
+        string[] items = { _("Your question") };
+        if (context.strip () != "") {
+            items += ngettext ("The text you chose: %d character", "The text you chose: %d characters",
+                               (ulong) context.char_count ()).printf (context.char_count ());
+        }
+        var name = Environment.get_application_name () ?? prefs.app_id;
+        var asked = model;
+        bool yes = false;
+        SourceFunc resume = agreed_to_send.callback;
+        var sheet = new ConsentSheet (root_window (), asked, name, items);
+        sheet.answered.connect ((agreed, remember) => {
+            yes = agreed;
+            if (remember) prefs.remember_consent (asked.origin);
+            Idle.add ((owned) resume);
+        });
+        sheet.present ();
+        yield;
+        return yes;
+    }
+
+    private Gtk.Window? root_window () {
+#if GTK4
+        return get_root () as Gtk.Window;
+#else
+        return get_toplevel () as Gtk.Window;
+#endif
     }
 
     private void on_placeholder_button () {
@@ -597,6 +679,12 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
         status.visible = true;
 
         var prompt = context_text != "" ? "%s\n\n---\n%s".printf (q, context_text) : q;
+        if (!model.is_local && !(yield agreed_to_send (context_text))) {
+            answer_box.visible = false;
+            cancel = null;
+            update_buttons ();
+            return;
+        }
         try {
             ModelsClient.DeltaFunc show_piece = (piece) => {
                 status.visible = false;

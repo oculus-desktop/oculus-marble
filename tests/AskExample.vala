@@ -1,5 +1,7 @@
 // A window with the Ask panel, for checking it off-screen: ASK_SHOT=<file>[,<seconds>[,<question>]] saves the window and quits.
 public class ExampleApp : Gtk.Application {
+    private Marble.ConsentSheet? consent_sheet = null;
+
     public ExampleApp () {
         Object (application_id: "com.oculusdesktop.MarbleExample", flags: ApplicationFlags.DEFAULT_FLAGS);
     }
@@ -56,11 +58,27 @@ public class ExampleApp : Gtk.Application {
         if (shot != null) {
             var parts = shot.split (",", 3);
             if (parts.length > 2) Timeout.add (800, () => { panel.ask (parts[2]); return Source.REMOVE; });
+            // ASK_PART=list saves the open list of models, ASK_PART=consent the sheet shown before a cloud model is used
+            var part = Environment.get_variable ("ASK_PART");
+            if (part == "list") {
+                Timeout.add (1200, () => { panel.show_model_list (); return Source.REMOVE; });
+            } else if (part == "consent") {
+                Timeout.add (1200, () => {
+                    var cloud = new Marble.ChatModel ("claude:model", "Claude", "chat") { origin = "cloud:anthropic", provider = "anthropic" };
+                    var sheet = new Marble.ConsentSheet (window, cloud, "Ask Example", { "Your question", "The text you chose: 43 characters" });
+                    sheet.present ();
+                    consent_sheet = sheet;
+                    return Source.REMOVE;
+                });
+            }
             Timeout.add_seconds (parts.length > 1 ? (uint) int.parse (parts[1]) : 4, () => {
-                var paintable = new Gtk.WidgetPaintable (window);
+                Gtk.Widget target = window;
+                if (part == "list") target = panel.model_popover;
+                if (part == "consent" && consent_sheet != null) target = consent_sheet.window;
+                var paintable = new Gtk.WidgetPaintable (target);
                 var snapshot = new Gtk.Snapshot ();
-                paintable.snapshot (snapshot, window.get_width (), window.get_height ());
-                window.get_native ().get_renderer ().render_texture (snapshot.free_to_node (), null).save_to_png (parts[0]);
+                paintable.snapshot (snapshot, target.get_width (), target.get_height ());
+                target.get_native ().get_renderer ().render_texture (snapshot.free_to_node (), null).save_to_png (parts[0]);
                 print ("saved %s\n", parts[0]);
                 quit ();
                 return Source.REMOVE;

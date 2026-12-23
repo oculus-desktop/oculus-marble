@@ -90,6 +90,10 @@ public class ConsentSheet : Object {
         return _("%s, one of your own computers, over your Tailscale network").printf (target_name (model));
     }
 
+    public Gtk.Window window {
+        get { return dialog; }
+    }
+
     // Shows the sheet
     public void present () {
 #if GTK4

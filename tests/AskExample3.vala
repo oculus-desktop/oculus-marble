@@ -79,12 +79,27 @@ int main (string[] args) {
     if (shot != null) {
         var parts = shot.split (",", 3);
         if (parts.length > 2) Timeout.add (800, () => { panel.ask (parts[2], Environment.get_variable ("ASK_NOAPPLY") == null); return Source.REMOVE; });
+        var part = Environment.get_variable ("ASK_PART");
+        Marble.ConsentSheet? sheet = null;
+        if (part == "list") {
+            Timeout.add (1200, () => { panel.show_model_list (); return Source.REMOVE; });
+        } else if (part == "consent") {
+            Timeout.add (1200, () => {
+                var cloud = new Marble.ChatModel ("claude:model", "Claude", "chat") { origin = "cloud:anthropic", provider = "anthropic" };
+                sheet = new Marble.ConsentSheet (window, cloud, "Ask Example", { "Your question", "The text you chose: 43 characters" });
+                sheet.present ();
+                return Source.REMOVE;
+            });
+        }
         Timeout.add_seconds (parts.length > 1 ? (uint) int.parse (parts[1]) : 4, () => {
-            var w = window.get_allocated_width ();
-            var h = window.get_allocated_height ();
+            Gtk.Widget target = window;
+            if (part == "list") target = panel.model_popover;
+            if (part == "consent" && sheet != null) target = sheet.window;
+            var w = target.get_allocated_width ();
+            var h = target.get_allocated_height ();
             var surface = new Cairo.ImageSurface (Cairo.Format.ARGB32, w, h);
             var cr = new Cairo.Context (surface);
-            window.draw (cr);
+            target.draw (cr);
             surface.write_to_png (parts[0]);
             print ("saved %s\n", parts[0]);
             Gtk.main_quit ();

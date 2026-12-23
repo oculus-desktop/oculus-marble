@@ -97,13 +97,38 @@ public class ModelPicker : Gtk.Box {
 
     // The label on the button itself
     public static string describe (ChatModel model) {
-        return model.small ? _("%s (small model)").printf (model.name) : model.name;
+        var text = model.name;
+        if (model.is_local && model.device != "") {
+            text = _("%s, %s").printf (model.name, ModelsClient.describe_device (model.device));
+        } else if (model.is_cloud) {
+            text = _("%s, in the cloud").printf (model.name);
+        } else if (!model.is_local) {
+            text = _("%s, %s").printf (model.name, group_title (model.origin).down ());
+        }
+        return model.small ? _("%s (small model)").printf (text) : text;
+    }
+
+    // The list itself, for tests that look at it
+    public Gtk.Popover list_popover {
+        get { return pop; }
+    }
+
+    public void open () {
+#if !GTK4
+        pop.show_all ();
+#endif
+        pop.popup ();
     }
 
     private void build () {
         button = new Gtk.MenuButton ();
         css (button, "flat");
         css (button, "marble-switcher");
+#if GTK4
+        button.has_frame = false;
+#else
+        button.relief = Gtk.ReliefStyle.NONE;
+#endif
         button.tooltip_text = _("Choose the model");
         put (this, button);
         name_label = new Gtk.Label ("") { xalign = 0, ellipsize = Pango.EllipsizeMode.END };
