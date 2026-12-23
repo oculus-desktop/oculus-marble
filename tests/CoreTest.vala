@@ -27,6 +27,13 @@ async void run_tests (MainLoop loop) {
         var filled = yield client.complete (coder, "before", "after", 16);
         check (filled == "<P>before<S>after<M>|<P>,<S>,<M>|16", "completion was '" + filled + "'");
 
+        // The service says whether the model ran out of tokens (16 does in the stand-in), so a half line can be dropped
+        bool cut;
+        yield client.complete_marked (coder, "a", "b", 16, null, out cut);
+        check (cut, "a completion that ran out of tokens was not marked");
+        yield client.complete_marked (coder, "a", "b", 17, null, out cut);
+        check (!cut, "a finished completion was marked as cut");
+
         // Cancelling stops the answer
         var cancel = new Cancellable ();
         try {

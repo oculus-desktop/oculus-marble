@@ -194,6 +194,15 @@ public class ModelsClient : Object {
     // is streamed: a completion is a few tokens and is shown whole. Cancelling stops the model.
     public async string complete (CompletionModel model, string prefix, string suffix, int max_tokens = 64,
                                   Cancellable? cancel = null) throws Error {
+        bool cut;
+        return yield complete_marked (model, prefix, suffix, max_tokens, cancel, out cut);
+    }
+
+    // Like complete (), and says whether the model ran out of tokens (`cut`) instead of finishing, so the last line may be
+    // half written.
+    public async string complete_marked (CompletionModel model, string prefix, string suffix, int max_tokens,
+                                         Cancellable? cancel, out bool cut) throws Error {
+        cut = false;
         var b = new Json.Builder ();
         b.begin_object ();
         b.set_member_name ("model").add_string_value (model.id);
@@ -223,7 +232,10 @@ public class ModelsClient : Object {
         parser.load_from_data ((string) reply.get_data (), (ssize_t) reply.get_size ());
         var choices = parser.get_root ().get_object ().get_array_member ("choices");
         if (choices.get_length () == 0) return "";
-        return choices.get_object_element (0).get_string_member ("text");
+        var choice = choices.get_object_element (0);
+        cut = choice.has_member ("finish_reason") && !choice.get_member ("finish_reason").is_null ()
+            && choice.get_string_member ("finish_reason") == "length";
+        return choice.get_string_member ("text");
     }
 
     // True only when the service answers and says AI is turned off. An app hides its AI features then. A service that is not
