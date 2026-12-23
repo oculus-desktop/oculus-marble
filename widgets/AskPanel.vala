@@ -5,13 +5,14 @@
 
 namespace Marble {
 
-// The "Ask" panel every Oculus app uses for AI help: a question box, the answer as it arrives, and a suggestion the
-// person accepts or rejects. The model never changes anything itself: the app listens for accepted () and decides
-// what accepting means (replace the selection, insert a formula, add notes), through its own undo.
+// The "Ask" panel every Oculus app uses for AI help: a question box, the answer as it arrives, and cards for what the model
+// wants to do. The model never changes anything itself, and neither does the app on its behalf: everything goes through the
+// tools the app registered with Marble (ToolRegistry), whose policy decides what runs; a suggestion's Accept button is the
+// button of a Draft tool's card, and runs that tool's apply step. There is no signal for "the answer was taken".
 //
 // What the model sees is only the question and the text the app puts in context_text, which the app sets from the
 // selection or the part the person chose to share. It is sent when the person clicks Ask, never earlier.
-public class AskPanel : Gtk.Box {
+public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
     // Gives the app a moment to read the context (the selection) when the person clicks Ask, so nothing is read early.
     public delegate void ContextDone (string text);
     public delegate void ContextFunc (ContextDone done);
@@ -20,15 +21,22 @@ public class AskPanel : Gtk.Box {
     public string system_prompt { get; set; default = ""; }
     // The text the question is about (for example the selection). Empty when there is none.
     public string context_text { get; set; default = ""; }
+    // Set when context_text is outside text (a message, a web page): a turn that read it gets no standing permissions and
+    // nothing in it vouches for an address. Left null for text the person wrote or selected.
+    public string? context_source { get; set; default = null; }
+    // The addresses and names the app knows are in view with that text (a message's sender and recipients)
+    public string[] context_known { get; set; default = {}; }
     // Shown in the question box when it is empty
     public string hint { get; set; default = ""; }
-    // The label of the button that takes the suggestion ("Replace", "Insert", ...)
-    public string accept_label { get; set; default = ""; }
-
     // When set, it supplies context_text at the moment of each question
     public ContextFunc? context_func { get; set; default = null; }
-    // The panel only answers questions: no answer can be taken into the document, so there is no accept button
+    // The panel only answers questions: its words are never turned into a draft, whatever the app set in draft_tool
     public bool read_only { get; set; default = false; }
+    // The app's tools, and the Draft tool an answer in words becomes a suggestion for (for example document.replace_selection
+    // with the argument "text"): used when the model answers in words only, so every model ends in the same Accept card.
+    public ToolRunner? tools { get; private set; default = null; }
+    public string? draft_tool { get; set; default = null; }
+    public string draft_arg { get; set; default = "text"; }
     // True while a question is being asked about a selection (needs_context, unless the quick ask said otherwise).
     // An app's context_func reads it to decide what to hand over: the selection, or something wider.
     public bool needs_selection { get; private set; default = false; }
@@ -37,15 +45,60 @@ public class AskPanel : Gtk.Box {
     // Said when needs_context is set and there is nothing selected
     public string no_context_message { get; set; default = ""; }
 
-    // The person took the suggestion
-    public signal void accepted (string text);
-    // The person turned it down
-    public signal void rejected ();
+    // Gives the panel the app's tools. The app id names the app in the person's tool settings and in Activity.
+    public void use_tools (ToolRegistry registry, string app_id, string? draft_tool = null, string draft_arg = "text") {
+        tools = new ToolRunner (client, registry, app_id);
+        this.draft_tool = draft_tool;
+        this.draft_arg = draft_arg;
+        tools.card.connect (show_card);
+        // The panel answers for the core pack where the app has nothing better: the text the person chose to share, and the
+        // clarifying question the model may ask
+        registry.provide ("ui.read", this);
+        if (registry.provider_for ("context.read") == null) registry.provide ("context.read", this);
+        if (registry.provider_for ("selection.read") == null) registry.provide ("selection.read", this);
+    }
+
+    public async string read_context () throws Error {
+        return context_text;
+    }
+
+    public async string read_selection () throws Error {
+        return context_text;
+    }
+
+    private SourceFunc? answer_waiter = null;
+    private string typed_answer = "";
+
+    // The model asked the person something: the question shows, and what they type next is the answer (not a new question)
+    public async string ask_user (string question, Cancellable? cancel) throws Error {
+        status.label = question;
+        status.visible = true;
+        var before = entry.placeholder_text;
+        entry.placeholder_text = _("Your answer…");
+        entry.text = "";
+        answer_waiter = ask_user.callback;
+        ulong stop = 0;
+        if (cancel != null) stop = cancel.connect (() => submit_answer (""));
+        yield;
+        if (cancel != null && stop != 0) cancel.disconnect (stop);
+        entry.placeholder_text = before;
+        status.visible = false;
+        return typed_answer;
+    }
+
+    private void submit_answer (string text) {
+        typed_answer = text;
+        if (answer_waiter != null) {
+            var w = (owned) answer_waiter;
+            answer_waiter = null;
+            Idle.add ((owned) w);
+        }
+    }
 
 
     // The few places GTK 3 (Granite 6) and GTK 4 (Granite 9) differ. The rest of this file is shared, so the two builds
     // cannot drift apart. GTK4 is defined by the GTK 4 build.
-    private static void put (Gtk.Box box, Gtk.Widget widget) {
+    internal static void put (Gtk.Box box, Gtk.Widget widget) {
 #if GTK4
         box.append (widget);
 #else
@@ -53,11 +106,29 @@ public class AskPanel : Gtk.Box {
 #endif
     }
 
-    private static void css (Gtk.Widget widget, string name) {
+    internal static void css (Gtk.Widget widget, string name) {
 #if GTK4
         widget.add_css_class (name);
 #else
         widget.get_style_context ().add_class (name);
+#endif
+    }
+
+    internal static void put_button (Gtk.Box box, Gtk.Widget widget) {
+#if GTK4
+        box.append (widget);
+#else
+        box.pack_start (widget, false, false, 0);
+        widget.show ();
+#endif
+    }
+
+    internal static void remove_all (Gtk.Box box) {
+#if GTK4
+        Gtk.Widget? c;
+        while ((c = box.get_first_child ()) != null) box.remove (c);
+#else
+        foreach (var c in box.get_children ()) box.remove (c);
 #endif
     }
 
@@ -78,7 +149,7 @@ public class AskPanel : Gtk.Box {
 #endif
     }
 
-    private static Gtk.ScrolledWindow make_scroller (Gtk.Widget child) {
+    internal static Gtk.ScrolledWindow make_scroller (Gtk.Widget child) {
 #if GTK4
         var scroll = new Gtk.ScrolledWindow () { child = child };
 #else
@@ -119,8 +190,9 @@ public class AskPanel : Gtk.Box {
     private Gtk.FlowBox quick;
     private Gtk.TextView answer;
     private Gtk.Box answer_box;
-    private Gtk.Button accept_button;
-    private Gtk.Button reject_button;
+    private Gtk.Button done_button;
+    private Gtk.Box cards;
+    private int card_count = 0;
     private Gtk.Label status;
     private Gtk.Label placeholder_title;
     private Gtk.Label placeholder_text;
@@ -135,9 +207,7 @@ public class AskPanel : Gtk.Box {
         Object (orientation: Gtk.Orientation.VERTICAL, spacing: 8);
         build ();
         notify["hint"].connect (() => entry.placeholder_text = hint != "" ? hint : _("Ask…"));
-        notify["accept-label"].connect (() => accept_button.label = accept_label != "" ? accept_label : _("Use This"));
         entry.placeholder_text = _("Ask…");
-        accept_button.label = _("Use This");
         // With AI turned off the panel is not there at all
         AiGate.get_default ().bind_property ("available", this, "visible", BindingFlags.SYNC_CREATE);
         refresh_model.begin ();
@@ -185,6 +255,15 @@ public class AskPanel : Gtk.Box {
         answer.buffer.text = "";
         answer_box.visible = false;
         status.visible = false;
+        AskPanel.remove_all (cards);
+        card_count = 0;
+    }
+
+    private void show_card (PendingCall call) {
+        var card = new ToolCard (call, tools.gate, tools.settings, tools.app_id);
+        AskPanel.put (cards, card);
+        card_count++;
+        card.visible = true;
     }
 
     private static bool styled = false;
@@ -211,6 +290,14 @@ public class AskPanel : Gtk.Box {
             }
             .marble-ask .marble-answer textview, .marble-ask .marble-answer textview text { background: transparent; color: inherit; }
             .marble-ask .marble-status { opacity: 0.75; }
+            .marble-ask .marble-card {
+                background: alpha(currentColor, 0.05); border: 1px solid alpha(currentColor, 0.12); border-radius: 10px;
+                padding: 10px 12px;
+            }
+            .marble-ask .marble-card-read { background: transparent; border-color: transparent; padding: 2px 4px; opacity: 0.8; }
+            .marble-ask .marble-card-title { font-weight: 600; }
+            .marble-ask .marble-card-note { opacity: 0.8; font-size: 0.92em; }
+            .marble-ask .marble-card-warning { font-weight: bold; font-size: 0.95em; color: @warning_color; }
             .marble-ask .marble-note {
                 background: alpha(currentColor, 0.05); border: 1px solid alpha(currentColor, 0.12); border-radius: 10px;
                 padding: 14px;
@@ -285,30 +372,24 @@ public class AskPanel : Gtk.Box {
         css (card, "marble-answer");
         put (card, scroll);
 
-        accept_button = new Gtk.Button.with_label ("");
-        css (accept_button, "suggested-action");
-        accept_button.clicked.connect (() => {
-            accepted (get_answer ());
-            clear ();
-        });
-        reject_button = new Gtk.Button.with_label (_("Dismiss"));
-        css (reject_button, "flat");
-        reject_button.clicked.connect (() => {
-            rejected ();
-            clear ();
-        });
+        // Words only (an explanation, or a model with no tools): the answer is read, then done
+        done_button = new Gtk.Button.with_label (_("Done"));
+        css (done_button, "flat");
+        done_button.clicked.connect (() => clear ());
         var decide = new Gtk.Box (HORIZONTAL, 6) { halign = END };
-        put (decide, reject_button);
-        put (decide, accept_button);
+        put (decide, done_button);
         answer_box = new Gtk.Box (VERTICAL, 10) { visible = false };
         put (answer_box, card);
         put (answer_box, decide);
+        // What the model wants to do, one card for each call
+        cards = new Gtk.Box (VERTICAL, 8);
 
         var ask_page = new Gtk.Box (VERTICAL, 12);
         put (ask_page, entry);
         put (ask_page, quick);
         put (ask_page, status);
         put (ask_page, answer_box);
+        put (ask_page, cards);
 
         // Nothing to ask yet: a short note and one button, sized for a narrow pane
         placeholder_title = new Gtk.Label ("") { xalign = 0, wrap = true };
@@ -335,6 +416,9 @@ public class AskPanel : Gtk.Box {
         put_filling (this, stack);
 #if !GTK4
         // GTK 3 widgets start hidden: show them all, then hide again what starts hidden
+        // The answer box's own children must be shown before it is marked: show_all () does not go into a no_show_all widget,
+        // and without this the answer and its Done button never appear when the box is shown later
+        answer_box.show_all ();
         quick.no_show_all = true;
         status.no_show_all = true;
         answer_box.no_show_all = true;
@@ -349,6 +433,12 @@ public class AskPanel : Gtk.Box {
     }
 
     private void submit () {
+        if (answer_waiter != null) {
+            var text = entry.text.strip ();
+            entry.text = "";
+            submit_answer (text);
+            return;
+        }
         if (cancel != null) {
             cancel.cancel ();
         } else {
@@ -361,12 +451,6 @@ public class AskPanel : Gtk.Box {
         system_override = null;
         needs_override = null;
         run.begin (entry.text);
-    }
-
-    private string get_answer () {
-        Gtk.TextIter start, end;
-        answer.buffer.get_bounds (out start, out end);
-        return strip_fence (answer.buffer.get_text (start, end, false));
     }
 
     public static string strip_fence (string text) {
@@ -467,33 +551,45 @@ public class AskPanel : Gtk.Box {
             return;
         }
         answer.buffer.text = "";
+        AskPanel.remove_all (cards);
+        card_count = 0;
         answer_box.visible = true;
-        accept_button.sensitive = false;
-        var takeable = applies && !read_only;
-        accept_button.visible = takeable;
-        reject_button.label = takeable ? _("Dismiss") : _("Done");
+        done_button.visible = true;
         status.label = _("Thinking…");
         status.visible = true;
 
         var prompt = context_text != "" ? "%s\n\n---\n%s".printf (q, context_text) : q;
         try {
-            var text = yield client.ask (model, system_override ?? system_prompt, prompt, (piece) => {
+            ModelsClient.DeltaFunc show_piece = (piece) => {
                 status.visible = false;
                 Gtk.TextIter end;
                 answer.buffer.get_end_iter (out end);
                 answer.buffer.insert (ref end, piece, -1);
-            }, cancel);
+            };
+            string text;
+            if (tools != null) {
+                tools.visible_source = context_source;
+                tools.known_values = context_known;
+                text = yield tools.run (model, system_override ?? system_prompt, q, context_text, show_piece, cancel);
+            } else {
+                text = yield client.ask (model, system_override ?? system_prompt, prompt, show_piece, cancel);
+            }
             status.visible = false;
-            // Models sometimes wrap the whole answer in a code fence; the app wants the text
-            accept_button.sensitive = text.strip () != "";
-            if (text.strip () == "") {
+            if (text.strip () == "" && card_count == 0) {
                 status.label = _("The model gave no answer.");
                 status.visible = true;
+            }
+            // An answer in words that is meant to go into the document becomes a suggestion through the app's draft tool, so it
+            // ends in the same card (with the same Accept) whichever model answered. A model that already drafted needs no help.
+            if (tools != null && draft_tool != null && applies && !read_only && text.strip () != ""
+                && tools.turn.drafts == 0 && tools.turn.acts == 0) {
+                var made = yield tools.draft_from_text (draft_tool, draft_arg, strip_fence (text));
+                // The card shows the text, so the answer box is not shown twice
+                if (made != null) answer_box.visible = false;
             }
         } catch (IOError.CANCELLED e) {
             status.label = _("Stopped.");
             status.visible = true;
-            accept_button.sensitive = get_answer ().strip () != "";
         } catch (ModelsError.UNAVAILABLE e) {
             answer_box.visible = false;
             yield refresh_model ();

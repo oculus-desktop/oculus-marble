@@ -1,0 +1,9 @@
+{"rules": [
+  {"when": "Shorten", "rounds": [
+    {"tool_calls": [{"name": "selection.read", "arguments": {}}]},
+    {"content": "Here is a shorter version.", "tool_calls": [{"name": "document.replace_selection", "arguments": {"text": "The meeting is on 3 May at noon."}}]},
+    {"content": "Done."}]},
+  {"when": "Style", "rounds": [
+    {"tool_calls": [{"name": "document.apply_style", "arguments": {"style": "Heading 1"}}]},
+    {"content": "Done."}]}
+]}

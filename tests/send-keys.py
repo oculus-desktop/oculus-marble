@@ -7,6 +7,7 @@ closes the session when this process exits.
 
 usage: send-keys.py "wait 7" "chord Control_L End" "key y" "wait 2" "key Tab" "chord Control_L s"
 steps: wait <seconds> | key <name> | chord <modifier> <name>... | run <command...>
+       | move <dx> <dy> (the pointer, relative; move -5000 -5000 first to start at the screen's corner) | click (left button)
 names: Control_L Alt_L Shift_L Tab Escape Return End Home BackSpace Up Down Left Right space, a single letter or digit
 """
 import subprocess, sys, time
@@ -59,6 +60,21 @@ for step in sys.argv[1:]:
         for name in words[2:]:
             key(name)
         sym(words[1], False)
+    elif words[0] == "move":
+        # In steps, so each move arrives as its own event
+        dx, dy = float(words[1]), float(words[2])
+        n = max(1, int(max(abs(dx), abs(dy)) // 200) + 1)
+        for _ in range(n):
+            bus.call_sync(RD, session, RD + ".Session", "NotifyPointerMotionRelative", GLib.Variant("(dd)", (dx / n, dy / n)),
+                          None, 0, -1)
+            time.sleep(0.05)
+        time.sleep(0.2)
+    elif words[0] == "click":
+        for down in (True, False):
+            bus.call_sync(RD, session, RD + ".Session", "NotifyPointerButton", GLib.Variant("(ib)", (0x110, down)),
+                          None, 0, -1)
+            time.sleep(0.08)
+        time.sleep(0.2)
     elif words[0] == "run":
         subprocess.run(words[1:])
     else:

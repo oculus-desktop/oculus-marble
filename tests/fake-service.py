@@ -1,5 +1,12 @@
 #!/usr/bin/python3 -I
-"""A stand-in for the model service socket: models, catalog and a streamed chat answer that echoes the last message."""
+"""A stand-in for the model service socket: models, catalog and a streamed chat answer that echoes the last message.
+
+Scripted tool calls: FAKE_TOOLS names a JSON file {"rules": [{"when": "<text in the first user message>", "rounds": [round, ...]}]}.
+A round is {"content": "...", "tool_calls": [{"name": "...", "arguments": {...}}]} and answers the request whose conversation has
+as many assistant messages as the round's position (so a tool result brings the next round). The scripted calls may come from
+a message the model "read" (an injected instruction), which is how the tests try to make a model send or forward mail.
+FAKE_LOG names a file that gets one line per chat request: {"tools": [names], "roles": [...]}.
+Catalog: the model "tiny" is chat; FAKE_TOOLS_OFF makes it a text-only model, FAKE_SMALL a small one."""
 import http.server, json, os, socketserver, sys
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -18,7 +25,7 @@ class H(http.server.BaseHTTPRequestHandler):
         elif self.path == "/v1/models":
             self.send_json({"data": [{"id": "ace"}, {"id": "coder"}, {"id": "tiny"}]})
         elif self.path == "/oculus/v1/catalog":
-            self.send_json({"models": [{"id": "ace", "name": "Music", "kind": "music"}, {"id": "coder", "name": "Coder", "kind": "completion", "fim": {"prefix": "<P>", "suffix": "<S>", "middle": "<M>"}}, {"id": "tiny", "name": "Tiny", "kind": "chat", "small": os.environ.get("FAKE_SMALL") is not None}]})
+            self.send_json({"models": [{"id": "ace", "name": "Music", "kind": "music"}, {"id": "coder", "name": "Coder", "kind": "completion", "fim": {"prefix": "<P>", "suffix": "<S>", "middle": "<M>"}}, {"id": "tiny", "name": "Tiny", "kind": "chat", "small": os.environ.get("FAKE_SMALL") is not None, "tools": os.environ.get("FAKE_TOOLS_OFF") is None}]})
         else:
             self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers()
     def do_POST(self):
@@ -26,9 +33,29 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path == "/v1/completions":  # echoes the prompt and the stop list, so a test can see what was sent
             return self.send_json({"choices": [{"text": body["prompt"] + "|" + ",".join(body["stop"]) + "|%d" % body["max_tokens"], "finish_reason": "length" if body["max_tokens"] == 16 else "stop"}]})
         text = body["messages"][-1]["content"]
+        if os.environ.get("FAKE_LOG"):
+            with open(os.environ["FAKE_LOG"], "a") as f:
+                f.write(json.dumps({"tools": [t["function"]["name"] for t in body.get("tools", [])], "roles": [m["role"] for m in body["messages"]], "last": text}) + "\n")
         self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Transfer-Encoding", "chunked"); self.end_headers()
         def chunk(s):
             b = s.encode(); self.wfile.write(b"%x\r\n" % len(b) + b + b"\r\n"); self.wfile.flush()
+        script = os.environ.get("FAKE_TOOLS")
+        if script and body.get("tools"):
+            first = next((m["content"] for m in body["messages"] if m["role"] == "user"), "")
+            step = sum(1 for m in body["messages"] if m["role"] == "assistant")
+            for rule in json.load(open(script))["rules"]:
+                if rule["when"] in first:
+                    rounds = rule["rounds"]
+                    r = rounds[step] if step < len(rounds) else {"content": "done"}
+                    if r.get("content"):
+                        chunk("data: " + json.dumps({"choices": [{"delta": {"content": r["content"]}}]}) + "\n\n")
+                    for i, c in enumerate(r.get("tool_calls", [])):
+                        a = json.dumps(c["arguments"]); half = len(a) // 2
+                        chunk("data: " + json.dumps({"choices": [{"delta": {"tool_calls": [{"index": i, "id": "call_%d_%d" % (step, i), "type": "function", "function": {"name": c["name"], "arguments": a[:half]}}]}}]}) + "\n\n")
+                        chunk("data: " + json.dumps({"choices": [{"delta": {"tool_calls": [{"index": i, "function": {"arguments": a[half:]}}]}}]}) + "\n\n")
+                    chunk("data: " + json.dumps({"choices": [{"delta": {}, "finish_reason": "tool_calls" if r.get("tool_calls") else "stop"}]}) + "\n\n")
+                    chunk("data: [DONE]\n\n"); self.wfile.write(b"0\r\n\r\n")
+                    return
         words = ["echo:", text]
         for i, w in enumerate(words):
             chunk("data: " + json.dumps({"choices": [{"delta": {"content": w}}]}) + "\n\n")

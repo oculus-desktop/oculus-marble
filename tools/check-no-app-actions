@@ -1,0 +1,115 @@
+#!/usr/bin/python3 -I
+"""Fails when an app reacts to model output outside Marble's tool layer (ADR 0042).
+
+Every action a model can cause is a Marble tool: registered with Marble.ToolRegistry, with a tier and permissions, run only by
+Marble.ToolRunner after the policy allows it. So an app's source may not:
+  1. use the removed Ask panel API (AskPanel.accepted / rejected / accept_label): an answer is never "taken" by app code;
+  2. call the model service itself for an answer (ModelsClient ask / chat): that goes through AskPanel or Marble.ToolRunner;
+  3. register a tool without a tier and permissions (Marble.FuncTool or a Marble.Tool subclass).
+Code completions (ModelsClient.complete) are a separate local, read-only path and are allowed.
+
+usage: check-no-app-actions [--allow FILE] DIR...   (default allowlist: .marble-lint-allow in the current directory)
+The allowlist has one "path:rule" per line (rule is accepted-api, direct-model or tool-declaration), "#" comments; it is reviewed and
+starts empty.
+"""
+import os, re, sys
+
+RULES = {
+    # On a name that is an Ask panel (ask, panel) only: other widgets have their own accept_label and accepted
+    "accepted-api": (re.compile(r"\b\w*(?:ask|panel)\w*\s*\.\s*(?:accepted|rejected)\s*\.\s*connect\b|\b\w*(?:ask|panel)\w*\s*\.\s*accept_label\b", re.I),
+                     "uses the removed AskPanel accepted/accept_label API: register a Marble tool (a Draft tool's card has the Accept button)"),
+    "direct-model": (re.compile(r"\.\s*(ask|chat)\s*\(|\.\s*(ask|chat)\s*\.\s*begin\s*\("),
+                     "asks the model directly: use Marble.AskPanel or Marble.ToolRunner so output reaches the app only through tools"),
+}
+
+def strip_comments(text):
+    text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
+    return re.sub(r"//[^\n]*", "", text)
+
+def balanced(text, start):
+    """The text from the '(' at start to its closing ')', skipping strings."""
+    depth = 0; i = start; n = len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            if text.startswith('"""', i):
+                j = text.find('"""', i + 3); i = n if j < 0 else j + 3; continue
+            i += 1
+            while i < n and text[i] != '"':
+                i += 2 if text[i] == "\\" else 1
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return text[start:i + 1]
+        i += 1
+    return text[start:]
+
+def check_file(path, relpath, allow):
+    found = []
+    text = strip_comments(open(path, encoding="utf-8", errors="replace").read())
+    uses_marble = "Marble." in text
+    if not uses_marble:
+        return found
+    def report(rule, pos, why):
+        if (relpath + ":" + rule) in allow:
+            return
+        found.append("%s:%d: %s [%s]" % (relpath, text.count("\n", 0, pos) + 1, why, rule))
+    for rule, (rx, why) in RULES.items():
+        if rule == "direct-model" and "ModelsClient" not in text:
+            continue
+        for m in rx.finditer(text):
+            report(rule, m.start(), why)
+    # An initializer of the panel itself: new Marble.AskPanel () { accept_label = ... }
+    for m in re.finditer(r"new\s+Marble\.AskPanel\s*\(\s*\)\s*\{", text):
+        depth = 0
+        for i in range(m.end() - 1, len(text)):
+            depth += text[i] == "{"
+            depth -= text[i] == "}"
+            if depth == 0:
+                if re.search(r"\baccept_label\b", text[m.end():i]):
+                    report("accepted-api", m.start(), RULES["accepted-api"][1])
+                break
+    # Tools: each Marble.FuncTool needs a ToolTier and a permission list; each Marble.Tool subclass an Object () with both
+    for m in re.finditer(r"new\s+Marble\.FuncTool\s*\(", text):
+        call = balanced(text, m.end() - 1)
+        if not re.search(r"Marble\.ToolTier\.(READ|DRAFT|ACT)\b", call) or not re.search(r"\{\s*\"[a-z]", call):
+            report("tool-declaration", m.start(), "registers a tool without a tier and permissions")
+    for m in re.finditer(r"class\s+\w+\s*:\s*[^{]*\bMarble\.Tool\b", text):
+        body = text[m.end():]
+        o = re.search(r"Object\s*\(", body)
+        decl = balanced(body, o.end() - 1) if o else ""
+        if "tier:" not in decl or "permissions:" not in decl:
+            report("tool-declaration", m.start(), "a Marble.Tool subclass without tier: and permissions: in its Object ()")
+    return found
+
+def main(argv):
+    allow_file = ".marble-lint-allow"
+    dirs = []
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--allow":
+            allow_file = argv[i + 1]; i += 2
+        else:
+            dirs.append(argv[i]); i += 1
+    allow = set()
+    if os.path.exists(allow_file):
+        for line in open(allow_file):
+            line = line.split("#")[0].strip()
+            if line:
+                allow.add(line)
+    problems = []
+    for d in dirs or ["src"]:
+        for root, _, files in os.walk(d):
+            for f in sorted(files):
+                if f.endswith(".vala"):
+                    p = os.path.join(root, f)
+                    problems += check_file(p, os.path.relpath(p), allow)
+    for p in problems:
+        print(p)
+    if problems:
+        print("%d problem(s): every model action must be a registered Marble tool (ADR 0042)." % len(problems))
+    return 1 if problems else 0
+
+sys.exit(main(sys.argv[1:]))

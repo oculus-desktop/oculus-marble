@@ -21,6 +21,8 @@ public class ChatModel : Object {
     public string kind { get; construct; }
     // From the catalog: a small model is quick but easily misled by text it reads
     public bool small { get; set; default = false; }
+    // From the catalog: the model can call tools (the NPU helper answers in words only)
+    public bool tools { get; set; default = false; }
 
     public ChatModel (string id, string name, string kind) {
         Object (id: id, name: name, kind: kind);
@@ -38,6 +40,21 @@ public class CompletionModel : Object {
     public CompletionModel (string id, string fim_prefix, string fim_suffix, string fim_middle) {
         Object (id: id, fim_prefix: fim_prefix, fim_suffix: fim_suffix, fim_middle: fim_middle);
     }
+}
+
+// One tool call a model asked for
+public class ToolCallRequest : Object {
+    public string id { get; set; default = ""; }
+    public string name { get; set; default = ""; }
+    // The arguments as the model wrote them (JSON text)
+    public string arguments { get; set; default = "{}"; }
+}
+
+// What one request to the model came back with: words, tool calls, or both
+public class ChatReply : Object {
+    public string content { get; set; default = ""; }
+    public GenericArray<ToolCallRequest> calls { get; set; default = new GenericArray<ToolCallRequest> (); }
+    public string finish_reason { get; set; default = ""; }
 }
 
 // What an app needs from the desktop's model service (oculus-models, ADR 0041): which chat model to use, an answer that
@@ -94,6 +111,7 @@ public class ModelsClient : Object {
                 var kind = o.get_string_member ("kind");
                 var model = new ChatModel (id, o.get_string_member ("name"), kind);
                 model.small = o.has_member ("small") && o.get_boolean_member ("small");
+                model.tools = o.has_member ("tools") && o.get_boolean_member ("tools");
                 if (kind == "chat" || kind == "coding") return model;
                 if (fallback == null && kind != "music" && kind != "image" && kind != "video" && kind != "completion") fallback = model;
             }
@@ -166,6 +184,92 @@ public class ModelsClient : Object {
             }
         }
         return whole.str;
+    }
+
+    // One round of a conversation: the messages so far (OpenAI chat form), optionally with tools the model may call. The words
+    // arrive through on_delta; tool calls are put together from their pieces and returned with the reply.
+    public async ChatReply chat (ChatModel model, Json.Array messages, Json.Array? tools, DeltaFunc? on_delta,
+                                 Cancellable? cancel = null) throws Error {
+        var root = new Json.Object ();
+        root.set_string_member ("model", model.id);
+        root.set_boolean_member ("stream", true);
+        root.set_array_member ("messages", messages.ref ());
+        if (tools != null && tools.get_length () > 0) root.set_array_member ("tools", tools.ref ());
+        var gen = new Json.Generator ();
+        var node = new Json.Node (Json.NodeType.OBJECT);
+        node.set_object (root);
+        gen.root = node;
+
+        var msg = new Soup.Message ("POST", "http://localhost/v1/chat/completions");
+        msg.set_request_body_from_bytes ("application/json", new Bytes (gen.to_data (null).data));
+        InputStream input;
+        try {
+            input = yield session.send_async (msg, Priority.DEFAULT, cancel);
+        } catch (IOError.CANCELLED e) {
+            throw e;
+        } catch (Error e) {
+            throw new ModelsError.UNAVAILABLE ("The model service is not running: %s", e.message);
+        }
+        if (msg.status_code == 403) throw new ModelsError.DISABLED ("AI is turned off.");
+        if (msg.status_code != 200) throw new ModelsError.FAILED ("The model could not answer (%u).", msg.status_code);
+
+        var reply = new ChatReply ();
+        var whole = new StringBuilder ();
+        var names = new HashTable<int, string> (direct_hash, direct_equal);
+        var ids = new HashTable<int, string> (direct_hash, direct_equal);
+        var args = new HashTable<int, StringBuilder> (direct_hash, direct_equal);
+        int highest = -1;
+        var lines = new DataInputStream (input);
+        string? line;
+        while ((line = yield lines.read_line_async (Priority.DEFAULT, cancel)) != null) {
+            if (!line.has_prefix ("data:")) continue;
+            var data = line.substring (5).strip ();
+            if (data == "[DONE]") break;
+            try {
+                var parser = new Json.Parser ();
+                parser.load_from_data (data);
+                var choices = parser.get_root ().get_object ().get_array_member ("choices");
+                if (choices.get_length () == 0) continue;
+                var choice = choices.get_object_element (0);
+                if (choice.has_member ("finish_reason") && !choice.get_null_member ("finish_reason")) {
+                    reply.finish_reason = choice.get_string_member ("finish_reason");
+                }
+                if (!choice.has_member ("delta")) continue;
+                var delta = choice.get_object_member ("delta");
+                if (delta.has_member ("content") && !delta.get_null_member ("content")) {
+                    var piece = delta.get_string_member ("content");
+                    whole.append (piece);
+                    if (on_delta != null) on_delta (piece);
+                }
+                if (delta.has_member ("tool_calls") && !delta.get_null_member ("tool_calls")) {
+                    foreach (var element in delta.get_array_member ("tool_calls").get_elements ()) {
+                        var call = element.get_object ();
+                        int index = call.has_member ("index") ? (int) call.get_int_member ("index") : highest + 1;
+                        if (index > highest) highest = index;
+                        if (call.has_member ("id") && !call.get_null_member ("id")) ids[index] = call.get_string_member ("id");
+                        if (!call.has_member ("function")) continue;
+                        var fn = call.get_object_member ("function");
+                        if (fn.has_member ("name") && !fn.get_null_member ("name")) names[index] = fn.get_string_member ("name");
+                        if (fn.has_member ("arguments") && !fn.get_null_member ("arguments")) {
+                            if (args[index] == null) args[index] = new StringBuilder ();
+                            args[index].append (fn.get_string_member ("arguments"));
+                        }
+                    }
+                }
+            } catch (Json.ParserError e) {
+                debug ("Skipping a piece: %s", e.message);
+            }
+        }
+        reply.content = whole.str;
+        for (int i = 0; i <= highest; i++) {
+            if (names[i] == null) continue;
+            reply.calls.add (new ToolCallRequest () {
+                id = ids[i] ?? "call_%d".printf (i),
+                name = names[i],
+                arguments = args[i] != null && args[i].str.strip () != "" ? args[i].str : "{}"
+            });
+        }
+        return reply;
     }
 
     // The installed model to complete code with: one the catalog marks "completion" and gives fill-in-the-middle tokens
