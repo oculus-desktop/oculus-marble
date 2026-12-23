@@ -10,6 +10,8 @@ public errordomain ModelsError {
     UNAVAILABLE,
     // It runs, but no chat model is installed
     NO_MODEL,
+    // AI is turned off (Settings, AI): the service refuses everything
+    DISABLED,
     FAILED
 }
 
@@ -49,6 +51,7 @@ public class ModelsClient : Object {
         } catch (Error e) {
             throw new ModelsError.UNAVAILABLE ("The model service is not running: %s", e.message);
         }
+        if (msg.status_code == 403) throw new ModelsError.DISABLED ("AI is turned off.");
         if (msg.status_code != 200) throw new ModelsError.FAILED ("%s answered %u", path, msg.status_code);
         var parser = new Json.Parser ();
         parser.load_from_data ((string) reply.get_data (), (ssize_t) reply.get_size ());
@@ -117,6 +120,9 @@ public class ModelsClient : Object {
         } catch (Error e) {
             throw new ModelsError.UNAVAILABLE ("The model service is not running: %s", e.message);
         }
+        if (msg.status_code == 403) {
+            throw new ModelsError.DISABLED ("AI is turned off.");
+        }
         if (msg.status_code != 200) {
             throw new ModelsError.FAILED ("The model could not answer (%u).", msg.status_code);
         }
@@ -144,6 +150,56 @@ public class ModelsClient : Object {
             }
         }
         return whole.str;
+    }
+
+    // True only when the service answers and says AI is turned off. An app hides its AI features then. A service that is not
+    // running (or an older one that does not know) does not count as off: the app shows its own prompt to get it running.
+    public async bool is_turned_off (Cancellable? cancel = null) {
+        try {
+            var status = (yield get_json ("/oculus/v1/status", cancel)).get_object ();
+            return status.has_member ("enabled") && !status.get_boolean_member ("enabled");
+        } catch (Error e) {
+            return false;
+        }
+    }
+
+    // True when the service answers and AI is on. A service that is not running is started through D-Bus (a Flatpak needs
+    // --talk-name=com.oculusdesktop.Models1 for that); when it cannot be reached at all, AI counts as unavailable so an app
+    // shows nothing of it. An older service without the status route is taken to be on.
+    public async bool is_enabled (Cancellable? cancel = null) {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                var status = (yield get_json ("/oculus/v1/status", cancel)).get_object ();
+                return !status.has_member ("enabled") || status.get_boolean_member ("enabled");
+            } catch (ModelsError.UNAVAILABLE e) {
+                if (attempt == 1 || !(yield start_service ())) return false;
+            } catch (Error e) {
+                // 403 cannot happen for the status route; any other answer means the service runs and knows no status
+                return !(e is ModelsError.DISABLED);
+            }
+        }
+        return false;
+    }
+
+    private async bool start_service () {
+        try {
+            var bus = yield Bus.get (BusType.SESSION);
+            yield bus.call ("com.oculusdesktop.Models1", "/com/oculusdesktop/Models1", "org.freedesktop.DBus.Peer",
+                            "Ping", null, null, DBusCallFlags.NONE, 5000);
+            // the socket appears a moment after the name does
+            yield nap (300);
+            return true;
+        } catch (Error e) {
+            return false;
+        }
+    }
+
+    private async void nap (uint ms) {
+        Timeout.add (ms, () => {
+            nap.callback ();
+            return Source.REMOVE;
+        });
+        yield;
     }
 
     // Where the model that is loaded now runs: "gpu", "gpu-offload", "cpu" or "npu"; null when none is loaded

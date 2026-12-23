@@ -10,6 +10,7 @@ core_deps = [
 marble_core = library(
     'marble-core-1',
     'ModelsClient.vala',
+    'AiGate.vala',
     dependencies: core_deps,
     vala_header: 'marble-core.h',
     vala_vapi: 'marble-core-1.vapi',

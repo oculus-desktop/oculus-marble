@@ -38,7 +38,32 @@ async void run_tests (MainLoop loop) {
     } catch (Error e) {
         check (false, "wrong error for no service: " + e.message);
     }
-    loop.quit ();
+    // The service says AI is on, so nothing hides; one that is not running does not count as off
+    check (!(yield client.is_turned_off ()), "AI reported off");
+    check (!(yield no_service.is_turned_off ()), "a missing service counted as off");
+    // With AI turned off the service says so, and nothing else is answered
+    var off = new Marble.ModelsClient (Environment.get_variable ("MODELS_OFF_SOCKET"));
+    check (yield off.is_turned_off (), "AI off was not reported");
+    try {
+        yield off.find_chat_model ();
+        check (false, "a model was offered while AI is off");
+    } catch (Marble.ModelsError.DISABLED e) {
+    } catch (Error e) {
+        check (false, "wrong error while AI is off: " + e.message);
+    }
+    // The gate follows the service: available when it is on, and not when it says off. A service that cannot be reached counts as
+    // unavailable, so nothing shows
+    var gate = new Marble.AiGate (client);
+    var gate_off = new Marble.AiGate (off);
+    var gate_none = new Marble.AiGate (no_service);
+    check (!gate.available && !gate_off.available, "the gate was open before it knew");
+    Timeout.add (2500, () => {
+        check (gate.available, "the gate is closed while AI is on");
+        check (!gate_off.available, "the gate is open while AI is off");
+        check (!gate_none.available, "the gate is open when the service cannot be reached");
+        loop.quit ();
+        return Source.REMOVE;
+    });
 }
 
 int main () {

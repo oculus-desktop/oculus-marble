@@ -138,6 +138,8 @@ public class AskPanel : Gtk.Box {
         notify["accept-label"].connect (() => accept_button.label = accept_label != "" ? accept_label : _("Use This"));
         entry.placeholder_text = _("Ask…");
         accept_button.label = _("Use This");
+        // With AI turned off the panel is not there at all
+        AiGate.get_default ().bind_property ("available", this, "visible", BindingFlags.SYNC_CREATE);
         refresh_model.begin ();
     }
 
@@ -393,6 +395,10 @@ public class AskPanel : Gtk.Box {
                 ? _("%s, %s").printf (model.name, ModelsClient.describe_device (device))
                 : _("%s, on this computer").printf (model.name);
             stack.visible_child_name = "ask";
+        } catch (ModelsError.DISABLED e) {
+            // AI was turned off while the panel was open
+            model = null;
+            AiGate.get_default ().refresh ();
         } catch (ModelsError.NO_MODEL e) {
             model = null;
             service_missing = false;

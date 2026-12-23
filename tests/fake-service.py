@@ -11,7 +11,11 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(200); self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(d))); self.end_headers(); self.wfile.write(d)
     def do_GET(self):
-        if self.path == "/v1/models":
+        if self.path == "/oculus/v1/status":
+            self.send_json({"enabled": os.environ.get("FAKE_AI_OFF") is None})
+        elif os.environ.get("FAKE_AI_OFF") is not None:
+            self.send_response(403); self.send_header("Content-Length", "0"); self.end_headers()
+        elif self.path == "/v1/models":
             self.send_json({"data": [{"id": "ace"}, {"id": "tiny"}]})
         elif self.path == "/oculus/v1/catalog":
             self.send_json({"models": [{"id": "ace", "name": "Music", "kind": "music"}, {"id": "tiny", "name": "Tiny", "kind": "chat"}]})
