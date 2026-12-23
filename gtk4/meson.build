@@ -1,31 +1,40 @@
-gtk4_deps = [
-    marble_core_dep,
-    dependency('gtk4', version: '>= 4.14'),
-    dependency('granite-9'),
-]
+# The GTK 4 widgets, once for each Granite major that is wanted: 7 and 9 share the source and differ only in which Granite
+# the application links, since two Granite majors cannot live in one process.
+foreach major : get_option('granite')
+    if major == '7' or major == '9'
+        gtk4_deps = [
+            marble_core_dep,
+            dependency('gtk4', version: '>= 4.14'),
+            dependency('granite-' + major),
+        ]
 
-marble9 = library(
-    'marble-9',
-    widget_sources,
-    dependencies: gtk4_deps,
-    vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1', '--define', 'GTK4'],
-    vala_header: 'marble-9.h',
-    vala_vapi: 'marble-9.vapi',
-    install: true,
-    install_dir: [true, get_option('includedir') / 'marble-9', true],
-    version: '1.0.0'
-)
+        lib = library(
+            'marble-' + major,
+            widget_sources,
+            dependencies: gtk4_deps,
+            vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1', '--define', 'GTK4'],
+            vala_header: 'marble-' + major + '.h',
+            vala_vapi: 'marble-' + major + '.vapi',
+            install: true,
+            install_dir: [true, get_option('includedir') / ('marble-' + major), true],
+            version: '1.0.0'
+        )
 
-marble9_dep = declare_dependency(
-    link_with: marble9,
-    include_directories: include_directories('.'),
-    dependencies: gtk4_deps,
-)
+        lib_dep = declare_dependency(
+            link_with: lib,
+            include_directories: include_directories('.'),
+            dependencies: gtk4_deps,
+        )
+        if major == '9'
+            marble9_dep = lib_dep
+        endif
 
-pkg.generate(
-    marble9,
-    name: 'marble-9',
-    description: 'Oculus Marble widgets for Granite 9',
-    requires: ['marble-core-1', 'gtk4', 'granite-9'],
-    subdirs: 'marble-9'
-)
+        pkg.generate(
+            lib,
+            name: 'marble-' + major,
+            description: 'Oculus Marble widgets for Granite ' + major,
+            requires: ['marble-core-1', 'gtk4', 'granite-' + major],
+            subdirs: 'marble-' + major
+        )
+    endif
+endforeach

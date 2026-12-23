@@ -7,8 +7,8 @@ project(
 )
 
 # Marble carries the Oculus-specific widgets that apps share, the way Granite carries elementary's. It comes in a
-# toolkit-free part (talking to the model service) and one build of the widgets per Granite major from one shared source (widgets/): Granite 6 (GTK 3) and Granite 9
-# (GTK 4), chosen with -Dgranite=6,9. A Granite 7 build is not written yet.
+# toolkit-free part (talking to the model service) and one build of the widgets per Granite major from one shared source (widgets/): Granite 6 (GTK 3), and Granite 7 and 9
+# (GTK 4), chosen with -Dgranite=6,7,9.
 add_project_arguments('-DGETTEXT_PACKAGE="oculus-marble"', '-DG_LOG_DOMAIN="Marble"', language: 'c')
 
 pkg = import('pkgconfig')
@@ -20,7 +20,7 @@ subdir('core')
 if get_option('granite').contains('6')
     subdir('gtk3')
 endif
-if get_option('granite').contains('9')
+if get_option('granite').contains('7') or get_option('granite').contains('9')
     subdir('gtk4')
 endif
 subdir('tests')

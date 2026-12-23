@@ -207,7 +207,7 @@ public class AskPanel : Gtk.Box {
             .marble-ask .marble-answer {
                 background: alpha(currentColor, 0.05); border: 1px solid alpha(currentColor, 0.12); border-radius: 10px;
             }
-            .marble-ask .marble-answer textview, .marble-ask .marble-answer textview text { background: transparent; }
+            .marble-ask .marble-answer textview, .marble-ask .marble-answer textview text { background: transparent; color: inherit; }
             .marble-ask .marble-status { opacity: 0.75; }
             .marble-ask .marble-note {
                 background: alpha(currentColor, 0.05); border: 1px solid alpha(currentColor, 0.12); border-radius: 10px;

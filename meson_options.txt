@@ -1,2 +1,2 @@
-option('granite', type: 'array', choices: ['6', '9'], value: ['6', '9'], description: 'Which Granite majors to build the widgets for (6 is GTK 3, 9 is GTK 4)')
+option('granite', type: 'array', choices: ['6', '7', '9'], value: ['6', '7', '9'], description: 'Which Granite majors to build the widgets for (6 is GTK 3, 7 and 9 are GTK 4)')
 option('examples', type: 'boolean', value: false, description: 'Build the example window used for off-screen screenshots')
