@@ -21,6 +21,12 @@ async void run_tests (MainLoop loop) {
         check (whole == "echo:say hello", "answer was '" + whole + "'");
         check (pieces.length >= 2, "the answer did not arrive in pieces (%u)".printf (pieces.length));
 
+        // The completion model is the "completion" one, never picked by Ask
+        var coder = yield client.find_completion_model ();
+        check (coder.id == "coder" && coder.fim_middle == "<M>", "completion model was " + coder.id);
+        var filled = yield client.complete (coder, "before", "after", 16);
+        check (filled == "<P>before<S>after<M>|<P>,<S>,<M>|16", "completion was '" + filled + "'");
+
         // Cancelling stops the answer
         var cancel = new Cancellable ();
         try {
