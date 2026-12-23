@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Fails when an app reacts to model output outside Marble's tool layer (ADR 0042).
+"""Fails when an app reacts to model output outside Marble's tool layer (ADR 0041).
 
 Every action a model can cause is a Marble tool: registered with Marble.ToolRegistry, with a tier and permissions, run only by
 Marble.ToolRunner after the policy allows it. So an app's source may not:
@@ -109,7 +109,7 @@ def main(argv):
     for p in problems:
         print(p)
     if problems:
-        print("%d problem(s): every model action must be a registered Marble tool (ADR 0042)." % len(problems))
+        print("%d problem(s): every model action must be a registered Marble tool (ADR 0041)." % len(problems))
     return 1 if problems else 0
 
 sys.exit(main(sys.argv[1:]))
