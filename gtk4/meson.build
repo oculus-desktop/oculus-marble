@@ -6,9 +6,9 @@ gtk4_deps = [
 
 marble9 = library(
     'marble-9',
-    'AskPanel.vala',
+    widget_sources,
     dependencies: gtk4_deps,
-    vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1'],
+    vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1', '--define', 'GTK4'],
     vala_header: 'marble-9.h',
     vala_vapi: 'marble-9.vapi',
     install: true,

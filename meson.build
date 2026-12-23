@@ -7,14 +7,20 @@ project(
 )
 
 # Marble carries the Oculus-specific widgets that apps share, the way Granite carries elementary's. It comes in a
-# toolkit-free part (talking to the model service) and one build of the widgets per Granite major. Only Granite 9
-# (GTK 4) is built so far: -Dgranite=9. The Granite 6 (GTK 3) and 7 builds are not written yet.
+# toolkit-free part (talking to the model service) and one build of the widgets per Granite major from one shared source (widgets/): Granite 6 (GTK 3) and Granite 9
+# (GTK 4), chosen with -Dgranite=6,9. A Granite 7 build is not written yet.
 add_project_arguments('-DGETTEXT_PACKAGE="oculus-marble"', '-DG_LOG_DOMAIN="Marble"', language: 'c')
 
 pkg = import('pkgconfig')
 
+# The widget source shared by every toolkit build
+widget_sources = files('widgets/AskPanel.vala')
+
 subdir('core')
-if get_option('granite') == '9'
+if get_option('granite').contains('6')
+    subdir('gtk3')
+endif
+if get_option('granite').contains('9')
     subdir('gtk4')
 endif
 subdir('tests')

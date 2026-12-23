@@ -37,6 +37,73 @@ public class AskPanel : Gtk.Box {
     // The person turned it down
     public signal void rejected ();
 
+
+    // The few places GTK 3 (Granite 6) and GTK 4 (Granite 9) differ. The rest of this file is shared, so the two builds
+    // cannot drift apart. GTK4 is defined by the GTK 4 build.
+    private static void put (Gtk.Box box, Gtk.Widget widget) {
+#if GTK4
+        box.append (widget);
+#else
+        box.pack_start (widget, false, true, 0);
+#endif
+    }
+
+    private static void css (Gtk.Widget widget, string name) {
+#if GTK4
+        widget.add_css_class (name);
+#else
+        widget.get_style_context ().add_class (name);
+#endif
+    }
+
+    private static void put_chip (Gtk.FlowBox box, Gtk.Widget widget) {
+#if GTK4
+        box.append (widget);
+#else
+        box.insert (widget, -1);
+#endif
+    }
+
+    private static void remove_chips (Gtk.FlowBox box) {
+#if GTK4
+        Gtk.Widget? c;
+        while ((c = box.get_first_child ()) != null) box.remove (c);
+#else
+        foreach (var c in box.get_children ()) box.remove (c);
+#endif
+    }
+
+    private static Gtk.ScrolledWindow make_scroller (Gtk.Widget child) {
+#if GTK4
+        var scroll = new Gtk.ScrolledWindow () { child = child };
+#else
+        var scroll = new Gtk.ScrolledWindow (null, null);
+        scroll.add (child);
+#endif
+        scroll.min_content_height = 72;
+        scroll.max_content_height = 360;
+        scroll.propagate_natural_height = true;
+        scroll.hscrollbar_policy = Gtk.PolicyType.NEVER;
+        return scroll;
+    }
+
+    // The stack takes the room that is left
+    private static void put_filling (Gtk.Box box, Gtk.Widget widget) {
+#if GTK4
+        box.append (widget);
+#else
+        box.pack_start (widget, true, true, 0);
+#endif
+    }
+
+    private static Gtk.Widget make_icon (string name) {
+#if GTK4
+        return new Gtk.Image.from_icon_name (name) { halign = Gtk.Align.START, pixel_size = 24 };
+#else
+        return new Gtk.Image.from_icon_name (name, Gtk.IconSize.DND) { halign = Gtk.Align.START, pixel_size = 24 };
+#endif
+    }
+
     private ModelsClient client = new ModelsClient ();
     private ChatModel? model = null;
     private Cancellable? cancel = null;
@@ -75,8 +142,7 @@ public class AskPanel : Gtk.Box {
     }
 
     public void clear_quick_asks () {
-        Gtk.Widget? c;
-        while ((c = quick.get_first_child ()) != null) quick.remove (c);
+        remove_chips (quick);
         quick.visible = false;
     }
 
@@ -84,9 +150,10 @@ public class AskPanel : Gtk.Box {
     // accept button for it. A different system prompt can go with it.
     public void add_quick_ask (string label, string question, bool applies = true, string? system = null) {
         var b = new Gtk.Button.with_label (label);
-        b.add_css_class ("marble-chip");
+        css (b, "marble-chip");
         b.clicked.connect (() => ask (question, applies, system));
-        quick.append (b);
+        b.visible = true;
+        put_chip (quick, b);
         quick.visible = true;
     }
 
@@ -110,8 +177,8 @@ public class AskPanel : Gtk.Box {
     private static void load_style () {
         if (styled) return;
         styled = true;
-        var css = new Gtk.CssProvider ();
-        css.load_from_string ("""
+        var provider = new Gtk.CssProvider ();
+        var sheet = """
             .marble-ask { padding: 14px 14px 12px 14px; }
             .marble-ask .marble-title { font-weight: 700; font-size: 1.15em; }
             .marble-ask .marble-model { font-size: 0.85em; opacity: 0.65; }
@@ -134,27 +201,42 @@ public class AskPanel : Gtk.Box {
             }
             .marble-ask .marble-note-title { font-weight: 700; }
             .marble-ask .marble-note-text { opacity: 0.8; }
-        """);
-        Gtk.StyleContext.add_provider_for_display (Gdk.Display.get_default (), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+        """;
+#if GTK4
+        provider.load_from_string (sheet);
+        Gtk.StyleContext.add_provider_for_display (Gdk.Display.get_default (), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+#else
+        // GTK 3's CSS has no currentColor in alpha (); the theme's text colour does the same job
+        try {
+            provider.load_from_data (sheet.replace ("currentColor", "@theme_fg_color"), -1);
+        } catch (Error e) {
+            warning ("Marble style: %s", e.message);
+        }
+        Gtk.StyleContext.add_provider_for_screen (Gdk.Screen.get_default (), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+#endif
     }
 
     private void build () {
         load_style ();
-        add_css_class ("marble-ask");
+        css (this, "marble-ask");
         spacing = 12;
 
         var title = new Gtk.Label (_("Ask")) { xalign = 0 };
-        title.add_css_class ("marble-title");
+        css (title, "marble-title");
         model_label = new Gtk.Label ("") { xalign = 0, ellipsize = END };
-        model_label.add_css_class ("marble-model");
+        css (model_label, "marble-model");
         var heading = new Gtk.Box (VERTICAL, 2);
-        heading.append (title);
-        heading.append (model_label);
+        put (heading, title);
+        put (heading, model_label);
 
         // The send button lives inside the box, and becomes Stop while an answer is coming
         entry = new Gtk.Entry () { hexpand = true, secondary_icon_name = "go-next-symbolic", secondary_icon_activatable = true };
         entry.activate.connect (submit);
+#if GTK4
         entry.icon_press.connect ((pos) => submit ());
+#else
+        entry.icon_press.connect ((pos, event) => submit ());
+#endif
         entry.changed.connect (update_buttons);
 
         quick = new Gtk.FlowBox () {
@@ -167,7 +249,7 @@ public class AskPanel : Gtk.Box {
         };
 
         status = new Gtk.Label ("") { xalign = 0, wrap = true, visible = false };
-        status.add_css_class ("marble-status");
+        css (status, "marble-status");
 
         answer = new Gtk.TextView () {
             editable = false,
@@ -179,65 +261,71 @@ public class AskPanel : Gtk.Box {
             right_margin = 12
         };
         // Grows with the answer up to a limit, then scrolls
-        var scroll = new Gtk.ScrolledWindow () {
-            child = answer,
-            min_content_height = 72,
-            max_content_height = 360,
-            propagate_natural_height = true,
-            hscrollbar_policy = NEVER
-        };
+        var scroll = make_scroller (answer);
         var card = new Gtk.Box (VERTICAL, 0);
-        card.add_css_class ("marble-answer");
-        card.append (scroll);
+        css (card, "marble-answer");
+        put (card, scroll);
 
         accept_button = new Gtk.Button.with_label ("");
-        accept_button.add_css_class (Granite.CssClass.SUGGESTED);
+        css (accept_button, "suggested-action");
         accept_button.clicked.connect (() => {
             accepted (get_answer ());
             clear ();
         });
         reject_button = new Gtk.Button.with_label (_("Dismiss"));
-        reject_button.add_css_class ("flat");
+        css (reject_button, "flat");
         reject_button.clicked.connect (() => {
             rejected ();
             clear ();
         });
         var decide = new Gtk.Box (HORIZONTAL, 6) { halign = END };
-        decide.append (reject_button);
-        decide.append (accept_button);
+        put (decide, reject_button);
+        put (decide, accept_button);
         answer_box = new Gtk.Box (VERTICAL, 10) { visible = false };
-        answer_box.append (card);
-        answer_box.append (decide);
+        put (answer_box, card);
+        put (answer_box, decide);
 
         var ask_page = new Gtk.Box (VERTICAL, 12);
-        ask_page.append (entry);
-        ask_page.append (quick);
-        ask_page.append (status);
-        ask_page.append (answer_box);
+        put (ask_page, entry);
+        put (ask_page, quick);
+        put (ask_page, status);
+        put (ask_page, answer_box);
 
         // Nothing to ask yet: a short note and one button, sized for a narrow pane
         placeholder_title = new Gtk.Label ("") { xalign = 0, wrap = true };
-        placeholder_title.add_css_class ("marble-note-title");
+        css (placeholder_title, "marble-note-title");
         placeholder_text = new Gtk.Label ("") { xalign = 0, wrap = true };
-        placeholder_text.add_css_class ("marble-note-text");
+        css (placeholder_text, "marble-note-text");
         placeholder_button = new Gtk.Button.with_label (_("Open AI Settings")) { halign = START, margin_top = 4 };
         placeholder_button.clicked.connect (on_placeholder_button);
         install_progress = new Gtk.ProgressBar () { visible = false, margin_top = 12 };
         var note = new Gtk.Box (VERTICAL, 6);
-        note.add_css_class ("marble-note");
-        note.append (new Gtk.Image.from_icon_name ("dialog-information-symbolic") { halign = START, pixel_size = 24 });
-        note.append (placeholder_title);
-        note.append (placeholder_text);
-        note.append (placeholder_button);
+        css (note, "marble-note");
+        put (note, make_icon ("dialog-information-symbolic"));
+        put (note, placeholder_title);
+        put (note, placeholder_text);
+        put (note, placeholder_button);
         var placeholder_box = new Gtk.Box (VERTICAL, 0);
-        placeholder_box.append (note);
-        placeholder_box.append (install_progress);
+        put (placeholder_box, note);
+        put (placeholder_box, install_progress);
 
         stack = new Gtk.Stack () { vexpand = true, vhomogeneous = false };
         stack.add_named (ask_page, "ask");
         stack.add_named (placeholder_box, "placeholder");
-        append (heading);
-        append (stack);
+        put (this, heading);
+        put_filling (this, stack);
+#if !GTK4
+        // GTK 3 widgets start hidden: show them all, then hide again what starts hidden
+        quick.no_show_all = true;
+        status.no_show_all = true;
+        answer_box.no_show_all = true;
+        install_progress.no_show_all = true;
+        show_all ();
+        quick.visible = false;
+        status.visible = false;
+        answer_box.visible = false;
+        install_progress.visible = false;
+#endif
         update_buttons ();
     }
 
