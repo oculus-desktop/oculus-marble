@@ -394,6 +394,13 @@ public class AskPanel : Gtk.Box {
             model_label.label = device != null
                 ? _("%s, %s").printf (model.name, ModelsClient.describe_device (device))
                 : _("%s, on this computer").printf (model.name);
+            // A small model says so: it can be wrong, and text inside what it reads can mislead it
+            model_label.tooltip_text = model.small
+                ? _("A small model. It can be wrong, and text inside what it reads can mislead it. It only answers in words.")
+                : null;
+            if (model.small) {
+                model_label.label = _("%s (small model)").printf (model_label.label);
+            }
             stack.visible_child_name = "ask";
         } catch (ModelsError.DISABLED e) {
             // AI was turned off while the panel was open

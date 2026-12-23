@@ -19,6 +19,8 @@ public class ChatModel : Object {
     public string id { get; construct; }
     public string name { get; construct; }
     public string kind { get; construct; }
+    // From the catalog: a small model is quick but easily misled by text it reads
+    public bool small { get; set; default = false; }
 
     public ChatModel (string id, string name, string kind) {
         Object (id: id, name: name, kind: kind);
@@ -91,6 +93,7 @@ public class ModelsClient : Object {
                 if (!is_installed) continue;
                 var kind = o.get_string_member ("kind");
                 var model = new ChatModel (id, o.get_string_member ("name"), kind);
+                model.small = o.has_member ("small") && o.get_boolean_member ("small");
                 if (kind == "chat" || kind == "coding") return model;
                 if (fallback == null && kind != "music" && kind != "image" && kind != "video" && kind != "completion") fallback = model;
             }
