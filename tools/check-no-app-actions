@@ -3,7 +3,7 @@
 
 Every action a model can cause is a Marble tool: registered with Marble.ToolRegistry, with a tier and permissions, run only by
 Marble.ToolRunner after the policy allows it. So an app's source may not:
-  1. use the removed Ask panel API (AskPanel.accepted / rejected / accept_label): an answer is never "taken" by app code;
+  1. use the deprecated Ask panel API (still working until every app has moved to tools; new uses are an error) (AskPanel.accepted / rejected / accept_label): an answer is never "taken" by app code;
   2. call the model service itself for an answer (ModelsClient ask / chat): that goes through AskPanel or Marble.ToolRunner;
   3. register a tool without a tier and permissions (Marble.FuncTool or a Marble.Tool subclass).
 Code completions (ModelsClient.complete) are a separate local, read-only path and are allowed.
@@ -17,7 +17,7 @@ import os, re, sys
 RULES = {
     # On a name that is an Ask panel (ask, panel) only: other widgets have their own accept_label and accepted
     "accepted-api": (re.compile(r"\b\w*(?:ask|panel)\w*\s*\.\s*(?:accepted|rejected)\s*\.\s*connect\b|\b\w*(?:ask|panel)\w*\s*\.\s*accept_label\b", re.I),
-                     "uses the removed AskPanel accepted/accept_label API: register a Marble tool (a Draft tool's card has the Accept button)"),
+                     "uses the deprecated AskPanel accepted/accept_label API: register a Marble tool (a Draft tool's card has the Accept button)"),
     "direct-model": (re.compile(r"\.\s*(ask|chat)\s*\(|\.\s*(ask|chat)\s*\.\s*begin\s*\("),
                      "asks the model directly: use Marble.AskPanel or Marble.ToolRunner so output reaches the app only through tools"),
 }

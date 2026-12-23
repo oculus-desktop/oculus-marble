@@ -22,8 +22,10 @@ runs (D-Bus `GetLoaded`). It reports a missing service (`UNAVAILABLE`) and a mis
 `Marble.AskPanel` is the panel Quill, Cellmere, Lectern, Terminal, Web and Mail use. The app sets `system_prompt` (how to
 behave), `context_text` (the selection or the part the person chose to share, sent only when they click Ask) and `hint`, and
 gives the panel its tools with `use_tools (registry, app_id, draft_tool, draft_arg)`. **The panel never changes a document and
-neither does app code reacting to it**: there is no `accepted` signal. What a model may do is a tool (below); a suggestion's
-Accept button is the button on a Draft tool's card. With no model or no service it shows a prompt that opens AI Settings. The line
+neither does app code reacting to it**: with tools registered there is no `accepted` signal. What a model may do is a tool
+(below); a suggestion's Accept button is the button on a Draft tool's card. **Deprecated, still working:** `accepted`,
+`rejected` and `accept_label` keep their old suggest-and-accept behaviour for an app that has not called `use_tools ()` yet
+(tests/AskLegacyTest.vala). They are removed once every app has moved to tools; the lint flags new uses. With no model or no service it shows a prompt that opens AI Settings. The line
 under the answer names the model and where it runs.
 
 ## Tools (ADR 0041)
@@ -49,7 +51,7 @@ in `com.oculusdesktop.ai`), what the model supports (`ChatModel.tools`, `small`)
   `CalendarPack`, `PagePack`, `TerminalPack`. An app registers the packs it wants, supplies the providers they ask for
   (`DocumentProvider`, `MailProvider`, ...), may leave tools out (`MailPack.exclude`, `CalendarPack.exclude`, `DocumentPack.exclude`),
   and adds its own tools through `Marble.FuncTool` or a `Marble.Tool` subclass.
-- `tools/check-no-app-actions` (installed in `bindir`) is the lint every app runs in its tests: no use of the removed Ask panel
+- `tools/check-no-app-actions` (installed in `bindir`) is the lint every app runs in its tests: no new use of the deprecated Ask panel
   API, no asking the model directly, no tool without tier and permissions. Its allowlist (`.marble-lint-allow`) starts empty.
 
 ## One source, two toolkits

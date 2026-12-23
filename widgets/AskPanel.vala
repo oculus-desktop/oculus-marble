@@ -21,6 +21,9 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
     public string system_prompt { get; set; default = ""; }
     // The text the question is about (for example the selection). Empty when there is none.
     public string context_text { get; set; default = ""; }
+    // DEPRECATED, kept working until every app is migrated to tools (use_tools): the label of the button that takes the
+    // suggestion ("Replace", "Insert", ...) in the old suggest-and-accept flow, which runs only when no tools are registered.
+    public string accept_label { get; set; default = ""; }
     // Set when context_text is outside text (a message, a web page): a turn that read it gets no standing permissions and
     // nothing in it vouches for an address. Left null for text the person wrote or selected.
     public string? context_source { get; set; default = null; }
@@ -191,6 +194,8 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
     private Gtk.TextView answer;
     private Gtk.Box answer_box;
     private Gtk.Button done_button;
+    private Gtk.Button accept_button;
+    private Gtk.Button reject_button;
     private Gtk.Box cards;
     private int card_count = 0;
     private Gtk.Label status;
@@ -201,12 +206,19 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
     private bool service_missing = false;
     private bool applies = true;
     private string? system_override = null;
+    // DEPRECATED (see accept_label): the person took the suggestion / turned it down. With use_tools () neither is emitted: the
+    // tools' cards decide, and the app has no code that acts on an answer.
+    public signal void accepted (string text);
+    public signal void rejected ();
+
     private bool? needs_override = null;
 
     public AskPanel () {
         Object (orientation: Gtk.Orientation.VERTICAL, spacing: 8);
         build ();
         notify["hint"].connect (() => entry.placeholder_text = hint != "" ? hint : _("Ask…"));
+        notify["accept-label"].connect (() => accept_button.label = accept_label != "" ? accept_label : _("Use This"));
+        accept_button.label = _("Use This");
         entry.placeholder_text = _("Ask…");
         // With AI turned off the panel is not there at all
         AiGate.get_default ().bind_property ("available", this, "visible", BindingFlags.SYNC_CREATE);
@@ -376,7 +388,22 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
         done_button = new Gtk.Button.with_label (_("Done"));
         css (done_button, "flat");
         done_button.clicked.connect (() => clear ());
+        // The old flow (no tools registered): Use This / Dismiss around the answer
+        accept_button = new Gtk.Button.with_label ("");
+        css (accept_button, "suggested-action");
+        accept_button.clicked.connect (() => {
+            accepted (get_answer ());
+            clear ();
+        });
+        reject_button = new Gtk.Button.with_label (_("Dismiss"));
+        css (reject_button, "flat");
+        reject_button.clicked.connect (() => {
+            rejected ();
+            clear ();
+        });
         var decide = new Gtk.Box (HORIZONTAL, 6) { halign = END };
+        put (decide, reject_button);
+        put (decide, accept_button);
         put (decide, done_button);
         answer_box = new Gtk.Box (VERTICAL, 10) { visible = false };
         put (answer_box, card);
@@ -451,6 +478,12 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
         system_override = null;
         needs_override = null;
         run.begin (entry.text);
+    }
+
+    private string get_answer () {
+        Gtk.TextIter start, end;
+        answer.buffer.get_bounds (out start, out end);
+        return strip_fence (answer.buffer.get_text (start, end, false));
     }
 
     public static string strip_fence (string text) {
@@ -554,7 +587,12 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
         AskPanel.remove_all (cards);
         card_count = 0;
         answer_box.visible = true;
-        done_button.visible = true;
+        var legacy = tools == null;
+        var takeable = legacy && applies && !read_only;
+        accept_button.sensitive = false;
+        accept_button.visible = takeable;
+        reject_button.visible = takeable;
+        done_button.visible = !takeable;
         status.label = _("Thinking…");
         status.visible = true;
 
@@ -575,6 +613,7 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
                 text = yield client.ask (model, system_override ?? system_prompt, prompt, show_piece, cancel);
             }
             status.visible = false;
+            accept_button.sensitive = text.strip () != "";
             if (text.strip () == "" && card_count == 0) {
                 status.label = _("The model gave no answer.");
                 status.visible = true;
@@ -590,6 +629,7 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
         } catch (IOError.CANCELLED e) {
             status.label = _("Stopped.");
             status.visible = true;
+            accept_button.sensitive = get_answer ().strip () != "";
         } catch (ModelsError.UNAVAILABLE e) {
             answer_box.visible = false;
             yield refresh_model ();
