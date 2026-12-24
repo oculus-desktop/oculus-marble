@@ -121,9 +121,63 @@ async void run_tests (MainLoop loop) {
         check (gate.available, "the gate is closed while AI is on");
         check (!gate_off.available, "the gate is open while AI is off");
         check (!gate_none.available, "the gate is open when the service cannot be reached");
-        loop.quit ();
+        install_tests.begin (loop);
         return Source.REMOVE;
     });
+}
+
+// An install that is already running (the stand-in moves it on at each look) is found, followed with its progress, and ends
+// as installed; a request for a model that is installing is INSTALLING, not NO_MODEL; with no install listed, nothing attaches
+async void install_tests (MainLoop loop) {
+    var path = Environment.get_variable ("MODELS_INSTALL_SOCKET");
+    var client = new Marble.ModelsClient (path);
+    var watch = new Marble.InstallWatch (client, "ace");
+    var seen = new GenericArray<int> ();
+    bool installed = false;
+    string? error = null;
+    bool over = false;
+    watch.changed.connect (() => {
+        if (watch.status != null && watch.status.state == "downloading") seen.add ((int) (watch.status.fraction * 100));
+    });
+    watch.finished.connect ((ok, why) => {
+        installed = ok;
+        error = why;
+        over = true;
+    });
+    check ((yield watch.attach ()), "did not attach to the running install");
+    check (watch.status != null && watch.status.name == "Music model", "the name was not read");
+    check (watch.status != null && watch.status.describe ().contains ("of"), "no progress words: " + (watch.status != null ? watch.status.describe () : "null"));
+    yield wait_over (() => over);
+    check (over && installed && error == "", "the install did not end as installed: %s".printf (error ?? "no end"));
+    check (seen.length >= 1, "no downloading progress was seen");
+    check (!watch.watching, "still watching after the end");
+
+    try {
+        yield client.generate_media ("music/generate", new Json.Object ());
+        check (false, "an install in progress answered as if it were done");
+    } catch (Marble.ModelsError.INSTALLING e) {
+        // right
+    } catch (Error e) {
+        check (false, "wrong error for a model that is installing: " + e.message);
+    }
+
+    // Nothing running: nothing to attach to
+    var quiet = new Marble.InstallWatch (new Marble.ModelsClient (Environment.get_variable ("MODELS_SOCKET")), "ace");
+    check (!(yield quiet.attach ()), "attached to an install that is not running");
+    // A service that is not there does not end a watch: it only says so
+    var gone = new Marble.InstallWatch (new Marble.ModelsClient ("/nonexistent/api.sock"), "ace");
+    check (!(yield gone.attach ()), "attached with no service");
+    loop.quit ();
+}
+
+delegate bool Done ();
+
+async void wait_over (Done done) {
+    var deadline = get_monotonic_time () + 15 * 1000000;
+    while (!done () && get_monotonic_time () < deadline) {
+        Timeout.add (100, wait_over.callback);
+        yield;
+    }
 }
 
 int main () {

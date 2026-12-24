@@ -39,6 +39,14 @@ class H(http.server.BaseHTTPRequestHandler):
             if os.environ.get("FAKE_ONLY_TOOLS") is not None:  # only models that can call tools, so a panel picks one
                 models = [m for m in models if m["kind"] != "chat" or m["tools"]]
             self.send_json({"models": models})
+        elif self.path == "/oculus/v1/installs":
+            # FAKE_INSTALL: a download of "ace" that moves on one step at each look: 25%, 50%, 75%, checking, done
+            steps = ["downloading", "downloading", "downloading", "verifying", "done"]
+            S.looks += 1
+            if os.environ.get("FAKE_INSTALL") is None:
+                return self.send_json({"installs": []})
+            i = min(S.looks, len(steps)) - 1
+            self.send_json({"installs": [{"id": "ace", "name": "Music model", "state": steps[i], "done": 1000000 * (i + 1) // 4 if i < 3 else 4000000, "total": 4000000, "speed": 500000, "message": ""}]})
         elif self.path == "/oculus/v1/catalog":
             self.send_json({"models": [{"id": "ace", "name": "Music", "kind": "music"}, {"id": "coder", "name": "Coder", "kind": "completion", "fim": {"prefix": "<P>", "suffix": "<S>", "middle": "<M>"}}, {"id": "tiny", "name": "Tiny", "kind": "chat", "small": os.environ.get("FAKE_SMALL") is not None, "tools": os.environ.get("FAKE_TOOLS_OFF") is None}]})
         else:
@@ -49,6 +57,10 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send_json({"choices": [{"text": body["prompt"] + "|" + ",".join(body["stop"]) + "|%d" % body["max_tokens"], "finish_reason": "length" if body["max_tokens"] == 16 else "stop"}]})
         if self.path.startswith("/oculus/v1/") and self.path.endswith("/generate"):  # a picture, a song or a video: the request itself, so a test can see it
             kind = self.path.split("/")[3]
+            if os.environ.get("FAKE_INSTALLING"):
+                d = json.dumps({"error": {"message": "The model is still being installed.", "type": "model_installing", "installing": "ace"}}).encode()
+                self.send_response(409); self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(d))); self.end_headers(); return self.wfile.write(d)
             if os.environ.get("FAKE_NO_MEDIA"):
                 d = json.dumps({"error": {"message": "No image model is installed."}}).encode()
                 self.send_response(404); self.send_header("Content-Type", "application/json")
@@ -101,5 +113,7 @@ class H(http.server.BaseHTTPRequestHandler):
 
 sock = sys.argv[1]
 if os.path.exists(sock): os.unlink(sock)
-class S(socketserver.ThreadingMixIn, socketserver.UnixStreamServer): daemon_threads = True
+class S(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+    looks = 0
 S(sock, H).serve_forever()

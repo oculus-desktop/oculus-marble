@@ -12,6 +12,8 @@ public errordomain ModelsError {
     NO_MODEL,
     // AI is turned off (AI Settings): the service refuses everything
     DISABLED,
+    // The model is being installed right now: not "not installed". Follow it with an InstallWatch.
+    INSTALLING,
     FAILED
 }
 
@@ -126,6 +128,7 @@ public class ModelsClient : Object {
             // No readable body: the generic words below
         }
         if (msg.status_code == 403 && (kind == null || kind == "ai_disabled")) throw new ModelsError.DISABLED ("AI is turned off.");
+        if (msg.status_code == 409 && kind == "model_installing") throw new ModelsError.INSTALLING ("%s", text ?? "The model is still being installed.");
         throw new ModelsError.FAILED ("%s", text ?? "The model could not answer (%u).".printf (msg.status_code));
     }
 
@@ -153,6 +156,69 @@ public class ModelsClient : Object {
         var parser = new Json.Parser ();
         parser.load_from_data ((string) reply.get_data (), (ssize_t) reply.get_size ());
         return parser.get_root ();
+    }
+
+    // Every install the service knows of, as it reports them now (see InstallStatus). Only this request has a time limit
+    // (a few seconds): an install itself never does.
+    public async GenericArray<InstallStatus> get_installs () throws Error {
+        var cancel = new Cancellable ();
+        var limit = Timeout.add_seconds (5, () => {
+            cancel.cancel ();
+            return Source.REMOVE;
+        });
+        Json.Node? root = null;
+        try {
+            root = yield get_json ("/oculus/v1/installs", cancel);
+        } catch (IOError.CANCELLED e) {
+            throw new ModelsError.UNAVAILABLE ("The model service did not answer.");
+        } finally {
+            Source.remove (limit);
+        }
+        var all = new GenericArray<InstallStatus> ();
+        foreach (var n in root.get_object ().get_array_member ("installs").get_elements ()) {
+            all.add (InstallStatus.from_json (n.get_object ()));
+        }
+        return all;
+    }
+
+    // The install of one model, or null when none is listed
+    public async InstallStatus? find_install (string id) throws Error {
+        foreach (var i in (yield get_installs ()).data) {
+            if (i.id == id) return i;
+        }
+        return null;
+    }
+
+    // Whether a model is installed, from the service's list of installed models
+    public async bool is_installed (string id) throws Error {
+        foreach (var n in (yield get_json ("/v1/models", null)).get_object ().get_array_member ("data").get_elements ()) {
+            if (n.get_object ().get_string_member ("id") == id) return true;
+        }
+        return false;
+    }
+
+    // Asks the service to install a model and returns at once; the download goes on in the service. A model that is
+    // already installing is joined. Needs the session bus (a Flatpak: --talk-name=com.oculusdesktop.Models1).
+    public async void start_install (string id) throws Error {
+        try {
+            var bus = yield Bus.get (BusType.SESSION);
+            yield bus.call ("com.oculusdesktop.Models1", "/com/oculusdesktop/Models1", "com.oculusdesktop.Models1",
+                            "StartInstall", new Variant ("(s)", id), null, DBusCallFlags.NONE, 10000);
+        } catch (Error e) {
+            DBusError.strip_remote_error (e);
+            throw new ModelsError.FAILED ("%s", e.message);
+        }
+    }
+
+    public async void cancel_install (string id) throws Error {
+        try {
+            var bus = yield Bus.get (BusType.SESSION);
+            yield bus.call ("com.oculusdesktop.Models1", "/com/oculusdesktop/Models1", "com.oculusdesktop.Models1",
+                            "CancelInstall", new Variant ("(s)", id), null, DBusCallFlags.NONE, 10000);
+        } catch (Error e) {
+            DBusError.strip_remote_error (e);
+            throw new ModelsError.FAILED ("%s", e.message);
+        }
     }
 
     // The installed model to ask: the first chat or coding model, else any installed one
@@ -195,7 +261,7 @@ public class ModelsClient : Object {
     // who serves it and where it runs. An older service without the route gives the models it has, all on this computer.
     public async GenericArray<ChatModel> list_models (Cancellable? cancel = null) throws Error {
         var models = new GenericArray<ChatModel> ();
-        Json.Node root;
+        Json.Node? root = null;
         try {
             root = yield get_json ("/oculus/v1/models", cancel);
         } catch (ModelsError.FAILED e) {
@@ -389,6 +455,7 @@ public class ModelsClient : Object {
                 if (e.has_member ("message")) text = e.get_string_member ("message");
             } catch (Error e) {
             }
+            if (msg.status_code == 409) throw new ModelsError.INSTALLING ("%s", text ?? "The model is still being installed.");
             if (msg.status_code == 404) throw new ModelsError.NO_MODEL ("%s", text ?? "No model for that is installed.");
             throw new ModelsError.FAILED ("%s", text ?? "The model could not make it (%u).".printf (msg.status_code));
         }

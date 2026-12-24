@@ -11,6 +11,7 @@ marble_core = library(
     'marble-core-1',
     'ModelsClient.vala',
     'AiGate.vala',
+    'InstallWatch.vala',
     'ToolPolicy.vala',
     'Tool.vala',
     'HumanGate.vala',
