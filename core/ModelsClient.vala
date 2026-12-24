@@ -15,6 +15,16 @@ public errordomain ModelsError {
     FAILED
 }
 
+// A picture, a song or a video from the model service
+public class MediaResult : Object {
+    public Bytes bytes { get; construct; }
+    public string content_type { get; construct; }
+
+    public MediaResult (Bytes bytes, string content_type) {
+        Object (bytes: bytes, content_type: content_type);
+    }
+}
+
 public class ChatModel : Object {
     public string id { get; construct; }
     public string name { get; construct; }
@@ -351,6 +361,40 @@ public class ModelsClient : Object {
     }
 
     // The installed model to complete code with: one the catalog marks "completion" and gives fill-in-the-middle tokens
+    // A picture, a song or a video from the model service. route is "images/generate", "videos/generate" or "music/generate";
+    // the request is that route's JSON body. Returns the file's bytes and its content type.
+    public async MediaResult generate_media (string route, Json.Object request, Cancellable? cancel = null) throws Error {
+        var gen = new Json.Generator ();
+        var node = new Json.Node (Json.NodeType.OBJECT);
+        node.set_object (request);
+        gen.root = node;
+        var msg = new Soup.Message ("POST", "http://localhost/oculus/v1/" + route);
+        msg.set_request_body_from_bytes ("application/json", new Bytes (gen.to_data (null).data));
+        if (app_id != "") msg.get_request_headers ().append ("X-Oculus-App", app_id);
+        Bytes reply;
+        try {
+            reply = yield session.send_and_read_async (msg, Priority.DEFAULT, cancel);
+        } catch (IOError.CANCELLED e) {
+            throw e;
+        } catch (Error e) {
+            throw new ModelsError.UNAVAILABLE ("The model service is not running: %s", e.message);
+        }
+        if (msg.status_code == 403) throw new ModelsError.DISABLED ("AI is turned off.");
+        if (msg.status_code != 200) {
+            string? text = null;
+            try {
+                var parser = new Json.Parser ();
+                parser.load_from_data ((string) reply.get_data (), (ssize_t) reply.get_size ());
+                var e = parser.get_root ().get_object ().get_object_member ("error");
+                if (e.has_member ("message")) text = e.get_string_member ("message");
+            } catch (Error e) {
+            }
+            if (msg.status_code == 404) throw new ModelsError.NO_MODEL ("%s", text ?? "No model for that is installed.");
+            throw new ModelsError.FAILED ("%s", text ?? "The model could not make it (%u).".printf (msg.status_code));
+        }
+        return new MediaResult (reply, msg.get_response_headers ().get_content_type (null) ?? "application/octet-stream");
+    }
+
     public async CompletionModel find_completion_model (Cancellable? cancel = null) throws Error {
         var installed = new GenericArray<string> ();
         foreach (var n in (yield get_json ("/v1/models", cancel)).get_object ().get_array_member ("data").get_elements ()) {

@@ -141,6 +141,8 @@ public class ToolRunner : Object, HistoryProvider {
         log_func = ActivityLog.record;
         // undo_last (core pack) asks the runner what the model did last
         registry.provide ("history.write", this);
+        registry.publish_declaration (app_id);
+        registry.changed.connect (() => registry.publish_declaration (app_id));
     }
 
     private PendingCall? last_done = null;
@@ -304,7 +306,17 @@ public class ToolRunner : Object, HistoryProvider {
 
         var ctx = context (tool, cancel);
         if (decision.verdict == Verdict.ASK) {
-            call.update (CallState.ASKING);
+            string why = "";
+            if (tool.tier == ToolTier.ACT) {
+                try {
+                    why = yield tool.explain (ctx, args);
+                } catch (Error e) {
+                    call.update (CallState.FAILED, null, e.message);
+                    log_call (tool, "failed: " + call.title);
+                    return "That failed: %s".printf (e.message);
+                }
+            }
+            call.update (CallState.ASKING, why != "" ? why : null);
             // The loop waits for the person; a stop from them ends the wait
             ulong stop = 0;
             if (cancel != null) stop = cancel.connect (() => call.reject ());

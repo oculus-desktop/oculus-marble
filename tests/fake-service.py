@@ -36,6 +36,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     {"id": "shed:devstral", "name": "Devstral Small 2", "kind": "coding", "provider": "oculus", "where": "paired:Workshop PC", "device": "gpu", "small": False, "tools": True},
                     {"id": "claude:model", "name": "Claude", "kind": "chat", "provider": "anthropic", "where": "cloud:anthropic", "device": "", "small": False, "tools": True},
                 ]
+            if os.environ.get("FAKE_ONLY_TOOLS") is not None:  # only models that can call tools, so a panel picks one
+                models = [m for m in models if m["kind"] != "chat" or m["tools"]]
             self.send_json({"models": models})
         elif self.path == "/oculus/v1/catalog":
             self.send_json({"models": [{"id": "ace", "name": "Music", "kind": "music"}, {"id": "coder", "name": "Coder", "kind": "completion", "fim": {"prefix": "<P>", "suffix": "<S>", "middle": "<M>"}}, {"id": "tiny", "name": "Tiny", "kind": "chat", "small": os.environ.get("FAKE_SMALL") is not None, "tools": os.environ.get("FAKE_TOOLS_OFF") is None}]})
@@ -45,6 +47,17 @@ class H(http.server.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/v1/completions":  # echoes the prompt and the stop list, so a test can see what was sent
             return self.send_json({"choices": [{"text": body["prompt"] + "|" + ",".join(body["stop"]) + "|%d" % body["max_tokens"], "finish_reason": "length" if body["max_tokens"] == 16 else "stop"}]})
+        if self.path.startswith("/oculus/v1/") and self.path.endswith("/generate"):  # a picture, a song or a video: the request itself, so a test can see it
+            kind = self.path.split("/")[3]
+            if os.environ.get("FAKE_NO_MEDIA"):
+                d = json.dumps({"error": {"message": "No image model is installed."}}).encode()
+                self.send_response(404); self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(d))); self.end_headers(); return self.wfile.write(d)
+            ctype = {"images": "image/png", "videos": "video/webm", "music": "audio/mpeg"}.get(kind, "application/octet-stream")
+            d = ("FAKE-%s|" % kind).encode() + json.dumps(body, sort_keys=True).encode()
+            self.send_response(200); self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(d))); self.end_headers()
+            return self.wfile.write(d)
         if body.get("model", "").startswith("claude:"):  # the checks the service makes before a cloud model, in its words
             def refuse(kind, message):
                 d = json.dumps({"error": {"message": message, "type": kind}}).encode()

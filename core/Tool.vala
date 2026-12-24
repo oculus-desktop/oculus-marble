@@ -68,6 +68,8 @@ public abstract class Tool : Object {
     public string[] watched { get; construct set; default = {}; }
     // The result is text from outside (a message, a page, terminal output): it taints the turn
     public string? taint_source { get; construct set; default = null; }
+    // Gives the card its own look and layout ("settings": what changes, from and to). Empty: the ordinary card.
+    public string card_style { get; set; default = ""; }
     // Whether the action can be taken back (an Act tool must be)
     public virtual bool undoable { get { return false; } }
 
@@ -93,6 +95,12 @@ public abstract class Tool : Object {
     // Act only: takes the action back
     public virtual async void undo (ToolContext ctx, Json.Object args, ToolResult done) throws Error {
         throw new ToolError.FAILED ("%s cannot be undone.".printf (name));
+    }
+
+    // Act only: what the card shows under the title before the person decides (a setting's value now and after). Reads the
+    // current state and changes nothing; may throw (the card then says why).
+    public virtual async string explain (ToolContext ctx, Json.Object args) throws Error {
+        return "";
     }
 
     // One line for the card: what the call is about to do
@@ -203,6 +211,47 @@ public class ToolRegistry : Object {
             }
         }
         return best;
+    }
+
+    // What this app offers, as JSON the AI Settings > Tools page reads: each tool's tier, permissions and whether it can be undone.
+    // Written to $XDG_DATA_HOME/oculus-marble/tools/<app id>.json
+    public string declaration (string app_id, string app_name) {
+        var b = new Json.Builder ();
+        b.begin_object ();
+        b.set_member_name ("app").add_string_value (app_id);
+        b.set_member_name ("name").add_string_value (app_name);
+        b.set_member_name ("tools").begin_array ();
+        foreach (var name in order.data) {
+            var t = tools[name];
+            b.begin_object ();
+            b.set_member_name ("name").add_string_value (t.name);
+            b.set_member_name ("description").add_string_value (t.description);
+            b.set_member_name ("tier").add_string_value (t.tier.to_string ());
+            b.set_member_name ("permissions").begin_array ();
+            foreach (var p in t.permissions) b.add_string_value (p);
+            b.end_array ();
+            b.set_member_name ("watched").begin_array ();
+            foreach (var w in t.watched) b.add_string_value (w);
+            b.end_array ();
+            b.set_member_name ("undoable").add_boolean_value (t.undoable);
+            b.end_object ();
+        }
+        b.end_array ().end_object ();
+        var gen = new Json.Generator () { pretty = true };
+        gen.root = b.get_root ();
+        return gen.to_data (null);
+    }
+
+    // Writes the declaration where AI Settings looks for it. Failing is harmless: the page just does not list this app.
+    public void publish_declaration (string app_id) {
+        try {
+            var dir = Path.build_filename (Environment.get_user_data_dir (), "oculus-marble", "tools");
+            DirUtils.create_with_parents (dir, 0755);
+            var name = Environment.get_application_name () ?? app_id.substring (app_id.last_index_of_char ('.') + 1);
+            FileUtils.set_contents (Path.build_filename (dir, app_id + ".json"), declaration (app_id, name));
+        } catch (Error e) {
+            debug ("Could not publish the tool declaration: %s", e.message);
+        }
     }
 
     // The tools array of a chat request: those a model with this support may be offered, minus any the person turned off

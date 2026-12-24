@@ -1,7 +1,7 @@
 #!/bin/bash
-# usage: tool-test.sh TOOL_TEST_BINARY TESTDIR
+# usage: tool-test.sh TOOL_TEST_BINARY TESTDIR [TOOL the tool model must have been offered]
 bin=$1; here=$2
-work=$(mktemp -d); trap 'kill $pid $pid2 2>/dev/null; rm -rf $work' EXIT
+work=$(mktemp -d); export XDG_DATA_HOME=$work/data; mkdir -p $XDG_DATA_HOME; trap 'kill $pid $pid2 2>/dev/null; rm -rf $work' EXIT
 FAKE_TOOLS="$here/tool-script.json" FAKE_LOG=$work/tools.log python3 -I "$here/fake-service.py" "$work/api.sock" & pid=$!
 FAKE_TOOLS_OFF=1 FAKE_LOG=$work/text.log python3 -I "$here/fake-service.py" "$work/text.sock" & pid2=$!
 for i in $(seq 50); do [ -S "$work/api.sock" ] && [ -S "$work/text.sock" ] && break; sleep 0.1; done
@@ -15,4 +15,4 @@ fi
 # The text-only model was never sent a tool
 if grep -q '"tools": \["' $work/text.log; then echo "FAIL: a text-only model was sent tools"; exit 1; fi
 # The tool model was
-grep -q '"mail.read_message"' $work/tools.log || { echo "FAIL: the tool model was sent no tools"; exit 1; }
+grep -q "\"${3:-mail.read_message}\"" $work/tools.log || { echo "FAIL: the tool model was sent no tools"; exit 1; }

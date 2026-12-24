@@ -20,6 +20,10 @@ marble_core = library(
     'packs/Document.vala',
     'packs/Mail.vala',
     'packs/Others.vala',
+    'packs/Adapters.vala',
+    'packs/Files.vala',
+    'packs/Settings.vala',
+    'packs/Create.vala',
     'ModelPrefs.vala',
     dependencies: core_deps + [meson.get_compiler('vala').find_library('posix')],
     vala_header: 'marble-core.h',
@@ -42,5 +46,6 @@ pkg.generate(
     name: 'marble-core-1',
     description: 'Oculus Marble: the model service client',
     requires: ['glib-2.0', 'gio-2.0', 'gio-unix-2.0', 'libsoup-3.0', 'json-glib-1.0'],
-    subdirs: 'marble-core-1'
+    subdirs: 'marble-core-1',
+    variables: {'lint_test': '${prefix}/' + get_option('bindir') + '/marble-lint-test'}
 )

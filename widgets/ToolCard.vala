@@ -19,6 +19,8 @@ public class ToolCard : Gtk.Box {
     private Gtk.Label headline;
     private Gtk.Label note;
     private Gtk.Label flag_label;
+    // A tool with its own card (a setting: what it is now and what it will be)
+    private Gtk.Label change_label;
     private Gtk.TextView preview;
     private Gtk.Box preview_box;
     private Gtk.Box buttons;
@@ -42,6 +44,9 @@ public class ToolCard : Gtk.Box {
         flag_label = new Gtk.Label ("") { xalign = 0, wrap = true };
         AskPanel.css (flag_label, "marble-card-warning");
 
+        change_label = new Gtk.Label ("") { xalign = 0, wrap = true, selectable = false };
+        AskPanel.css (change_label, "marble-card-change");
+
         preview = new Gtk.TextView () {
             editable = false, cursor_visible = false, wrap_mode = Gtk.WrapMode.WORD_CHAR,
             top_margin = 8, bottom_margin = 8, left_margin = 10, right_margin = 10
@@ -55,10 +60,13 @@ public class ToolCard : Gtk.Box {
         AskPanel.put (this, head);
         AskPanel.put (this, note);
         AskPanel.put (this, flag_label);
+        AskPanel.put (this, change_label);
         AskPanel.put (this, preview_box);
         AskPanel.put (this, buttons);
+        if (call.tool.card_style != "") AskPanel.css (this, "marble-card-" + call.tool.card_style);
 #if !GTK4
         show_all ();
+        change_label.no_show_all = true;
         note.no_show_all = true;
         flag_label.no_show_all = true;
         preview_box.no_show_all = true;
@@ -172,7 +180,12 @@ public class ToolCard : Gtk.Box {
         flag_label.label = new_values;
         flag_label.visible = new_values != "";
 
-        var showing_preview = call.state == CallState.PREPARED || (call.state == CallState.DONE && tool.tier == ToolTier.DRAFT);
+        // A card of its own shows what will change instead of a text box
+        var own_card = tool.card_style != "" && call.state == CallState.ASKING && call.detail != "";
+        change_label.label = own_card ? call.detail : "";
+        change_label.visible = own_card;
+        var showing_preview = call.state == CallState.PREPARED || (call.state == CallState.DONE && tool.tier == ToolTier.DRAFT)
+            || (call.state == CallState.ASKING && !own_card);
         preview_box.visible = showing_preview && call.detail != "";
         if (preview_box.visible) preview.buffer.text = call.detail;
 

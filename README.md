@@ -51,8 +51,30 @@ in `com.oculusdesktop.ai`), what the model supports (`ChatModel.tools`, `small`)
   `CalendarPack`, `PagePack`, `TerminalPack`. An app registers the packs it wants, supplies the providers they ask for
   (`DocumentProvider`, `MailProvider`, ...), may leave tools out (`MailPack.exclude`, `CalendarPack.exclude`, `DocumentPack.exclude`),
   and adds its own tools through `Marble.FuncTool` or a `Marble.Tool` subclass.
+- More packs: `FilesPack` (`files.list`, `files.read` read; `files.rename`, `files.move`, `files.trash` act, over GIO trash; the app
+  names the folders it was granted and every tool declares only those: `files:/folder` to read, `files.write:/folder` to change,
+  so a path outside cannot be named; `GioFiles` follows links before it compares), `SettingsPack` (`settings.search`,
+  `settings.read`; `settings.change` act, from a catalogue of `SettingEntry` the system supplies; a `privileged` entry asks the
+  system's `Authorizer` (polkit through Contractor) and its card says so first), `CreatePack` (`create.picture`, `create.music`,
+  `create.video`, act: `ModelsCreate` asks oculus-models and saves into a folder; the undo trashes only what it made).
+- Read adapters (`core/packs/Adapters.vala`): `WebPageProvider` turns a `ScriptRunner` (Oculus Web gives one over
+  `WebKit.WebView.evaluate_javascript`) into the page pack's provider: the scripts only read; text and links are capped. `CleanTerminalProvider`
+  does the same for a `TerminalSource` (the ghostty-gtk wrapper): control codes out, the end of long output kept.
+- A tool may set `card_style` and implement `explain ()`: the card then shows what the call will change ("Screen brightness 80 → 30")
+  before the person decides. The settings tool uses it.
+- Every runner writes what its app offers to `$XDG_DATA_HOME/oculus-marble/tools/<app id>.json` (tool, tier, permissions, watched
+  arguments, undoable): AI Settings > Tools lists it. A Flatpak app needs `--filesystem=xdg-data/oculus-marble/tools:create` to publish it.
 - `tools/check-no-app-actions` (installed in `bindir`) is the lint every app runs in its tests: no new use of the deprecated Ask panel
-  API, no asking the model directly, no tool without tier and permissions. Its allowlist (`.marble-lint-allow`) starts empty.
+  API, no asking the model directly, no running a tool itself (`tool.execute (ctx, ...)`), no tool without tier and permissions. Its
+  allowlist (`.marble-lint-allow` in the app's source root) starts empty. To adopt it, add to the app's `meson.build`:
+
+  ```meson
+  lint = find_program('marble-lint-test', required: false)   # or dependency('marble-core-1').get_variable(pkgconfig: 'lint_test')
+  if lint.found()
+      test('marble-lint', lint, args: [meson.project_source_root(), 'src'])
+  endif
+  ```
+  It exits 77 (skipped) without python3. `check-no-app-actions --rules` lists the rules.
 
 ## One source, two toolkits
 
@@ -67,6 +89,6 @@ apart. Build with `-Dgranite=6,9` (the default), `-Dgranite=9` or `-Dgranite=6`.
 
 ## Not built yet
 
-The Granite 7 build, a suggestion card that shows a diff, an AI Settings > Tools page, Family approval for Act tools (`ToolRunner.acts_need_parent`), the create, files and settings packs, a "turn on AI" action that installs the default model from
+The Granite 7 build, a suggestion card that shows a diff, Family approval for Act tools (`ToolRunner.acts_need_parent`), a "turn on AI" action that installs the default model from
 the panel (Drift and Atelier do this themselves), conversation history, and tool-free guards against instructions hidden
 in `context_text` (the panel passes it as plain text; apps with untrusted content, mail and web pages, must add their own).

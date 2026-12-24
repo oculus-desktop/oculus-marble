@@ -336,6 +336,9 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
             .marble-ask .marble-card-read { background: transparent; border-color: transparent; padding: 2px 4px; opacity: 0.8; }
             .marble-ask .marble-card-title { font-weight: 600; }
             .marble-ask .marble-card-note { opacity: 0.8; font-size: 0.92em; }
+            .marble-ask .marble-card-change {
+                background: alpha(currentColor, 0.06); border-radius: 8px; padding: 8px 10px; font-weight: 600;
+            }
             .marble-ask .marble-card-warning { font-weight: bold; font-size: 0.95em; color: @warning_color; }
             .marble-ask .marble-note {
                 background: alpha(currentColor, 0.05); border: 1px solid alpha(currentColor, 0.12); border-radius: 10px;

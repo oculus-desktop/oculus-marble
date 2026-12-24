@@ -38,6 +38,10 @@ public class ExampleApp : Gtk.Application {
                 Marble.ToolTier.READ, { "selection.read" }, (ctx, args) => new Marble.ToolResult ("The meeting is on the third of May at noon."),
                 null, null, (args) => "Read the selection");
             registry.add (read);
+            registry.add_pack (new Marble.SettingsPack ());
+            var example_settings = new ExampleSettings ();
+            registry.provide ("settings.read", example_settings);
+            registry.provide ("settings.write", example_settings);
         } catch (Error e) {
             warning ("%s", e.message);
         }
