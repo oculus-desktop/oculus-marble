@@ -32,6 +32,7 @@ public class InstallView : Gtk.Box {
 
 #if GTK4
         title.add_css_class ("h3");
+        title.add_css_class ("title-3");
         detail.add_css_class ("dim-label");
         retry_button.add_css_class ("suggested-action");
         append (title);

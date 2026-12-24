@@ -193,6 +193,13 @@ public class InstallWatch : Object {
                 }
                 var was_cancelled = cancelling;
                 conclude ();
+                if (!installed && !was_cancelled) {
+                    status = new InstallStatus () { id = model_id, name = model_name, state = "failed", message = _("The install stopped.") };
+                    changed ();
+                } else if (was_cancelled) {
+                    status = null;
+                    changed ();
+                }
                 finished (installed, installed || was_cancelled ? "" : _("The install stopped."));
             } else {
                 if (found.name == "") found.name = model_name;
