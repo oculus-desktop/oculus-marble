@@ -117,7 +117,7 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
                     id = app != null && app.application_id != null ? app.application_id : "unknown";
                 }
                 prefs_cache = new ModelPrefs (id);
-                prefs_cache.changed.connect (() => refresh_model.begin ());
+                prefs_cache.changed.connect (refresh_when_available);
             }
             return prefs_cache;
         }
@@ -249,7 +249,9 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
         entry.placeholder_text = _("Ask…");
         // With AI turned off the panel is not there at all
         AiGate.get_default ().bind_property ("available", this, "visible", BindingFlags.SYNC_CREATE);
-        refresh_model.begin ();
+        // ... and it asks the service for nothing until the gate says AI is on (a Flatpak learns that a moment after start)
+        AiGate.get_default ().notify["available"].connect (refresh_when_available);
+        refresh_when_available ();
     }
 
     // One-click questions under the box, such as "Shorten" or "Fix grammar". Each label is also the question asked.
@@ -533,6 +535,11 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
         entry.secondary_icon_name = busy ? "process-stop-symbolic" : "go-next-symbolic";
         entry.secondary_icon_tooltip_text = busy ? _("Stop") : _("Ask");
         entry.secondary_icon_sensitive = busy || entry.text.strip () != "";
+    }
+
+    // The refreshes the panel starts on its own wait for the gate; one the person asks for (a question) goes ahead
+    private void refresh_when_available () {
+        if (AiGate.get_default ().available) refresh_model.begin ();
     }
 
     // Finds the models to offer and the one to ask, and says so when there is none
