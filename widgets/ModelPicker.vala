@@ -5,6 +5,12 @@
 
 namespace Marble {
 
+// A row of the list. It carries its model so that the click handler can be a method: a lambda that used the model would hold
+// the switcher, which holds the row.
+internal class ModelRow : Gtk.Button {
+    public ChatModel model;
+}
+
 // The model switcher: a flat button that names the model in use and opens a list of the models the person can pick,
 // grouped by where they run ("On this computer", then each paired computer, then each cloud provider). A footer link opens
 // AI Settings. The list comes from ModelsClient.list_models (); the app policy (ModelPrefs) greys out models that leave
@@ -209,7 +215,7 @@ public class ModelPicker : Gtk.Box {
             css (t, "dim-label");
             put (line, t);
         }
-        var button = new Gtk.Button ();
+        var button = new ModelRow () { model = model };
         css (button, "flat");
 #if GTK4
         button.child = line;
@@ -222,13 +228,16 @@ public class ModelPicker : Gtk.Box {
         } else if (model.small) {
             button.tooltip_text = _("A small model. It can be wrong, and text inside what it reads can mislead it.");
         }
-        button.clicked.connect (() => {
-            pop.popdown ();
-            if (current == null || current.id != model.id || current.origin != model.origin) {
-                picked (model);
-            }
-        });
+        button.clicked.connect (row_clicked);
         return button;
+    }
+
+    private void row_clicked (Gtk.Button button) {
+        var model = ((ModelRow) button).model;
+        pop.popdown ();
+        if (current == null || current.id != model.id || current.origin != model.origin) {
+            picked (model);
+        }
     }
 }
 

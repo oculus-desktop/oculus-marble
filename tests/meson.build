@@ -68,6 +68,9 @@ if get_option('examples') and get_option('granite').contains('6')
     )
 endif
 
+# The panels and cards an app discards are freed
+finalize_env = {'FAKE_TOOLS': meson.current_source_dir() / 'tool-script.json', 'FAKE_ONLY_TOOLS': '1'}
+
 # The old suggest-and-accept flow is deprecated but must keep working until every app has moved to tools
 if get_option('granite').contains('9')
     legacy9 = executable(
@@ -79,6 +82,15 @@ if get_option('granite').contains('9')
     )
     test('ask-legacy-9', find_program('bash'), args: [files('ask-legacy-test.sh'), legacy9, meson.current_source_dir(),
          meson.project_build_root() / 'core', meson.project_build_root() / 'gtk4'], timeout: 60)
+    finalize9 = executable(
+        'ask-finalize-test9',
+        'AskFinalizeTest.vala',
+        dependencies: [marble9_dep],
+        vala_args: ['--define=GTK4', '--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1',
+                    '--vapidir', meson.project_build_root() / 'gtk4', '--pkg', 'marble-9'],
+    )
+    test('ask-finalize-9', find_program('bash'), args: [files('ask-legacy-test.sh'), finalize9, meson.current_source_dir(),
+         meson.project_build_root() / 'core', meson.project_build_root() / 'gtk4'], env: finalize_env, timeout: 90)
 endif
 if get_option('granite').contains('6')
     legacy6 = executable(
@@ -90,4 +102,13 @@ if get_option('granite').contains('6')
     )
     test('ask-legacy-6', find_program('bash'), args: [files('ask-legacy-test.sh'), legacy6, meson.current_source_dir(),
          meson.project_build_root() / 'core', meson.project_build_root() / 'gtk3'], timeout: 60)
+    finalize6 = executable(
+        'ask-finalize-test6',
+        'AskFinalizeTest.vala',
+        dependencies: [marble6_dep, dependency('gtk+-3.0')],
+        vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1',
+                    '--vapidir', meson.project_build_root() / 'gtk3', '--pkg', 'marble-6'],
+    )
+    test('ask-finalize-6', find_program('bash'), args: [files('ask-legacy-test.sh'), finalize6, meson.current_source_dir(),
+         meson.project_build_root() / 'core', meson.project_build_root() / 'gtk3'], env: finalize_env, timeout: 90)
 endif

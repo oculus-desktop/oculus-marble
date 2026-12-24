@@ -5,6 +5,48 @@
 
 namespace Marble {
 
+// Nothing the panel owns may hold a strong reference back to it, or a panel the app takes off screen is never freed. Vala
+// gives one to a signal handler written as a lambda that uses a local variable, so such handlers are methods here, and what
+// they need travels on the button.
+internal class QuickAsk : Gtk.Button {
+    public string question;
+    public bool applies;
+    public string? system;
+    public bool? needs;
+
+    public QuickAsk (string label) {
+        Object (label: label);
+    }
+}
+
+// What the panel puts in the app's registry in its own place: the panel's runner holds the registry, so the registry must not
+// hold the panel. It is replaced when another panel takes the same registry.
+internal class PanelProvider : Object, ContextProvider, AskUserProvider {
+    private WeakRef panel;
+
+    public PanelProvider (AskPanel panel) {
+        this.panel = WeakRef (panel);
+    }
+
+    private AskPanel on_screen () throws ToolError {
+        var p = (AskPanel?) panel.get ();
+        if (p == null) throw new ToolError.FAILED ("The Ask panel is gone.");
+        return p;
+    }
+
+    public async string read_context () throws Error {
+        return on_screen ().context_text;
+    }
+
+    public async string read_selection () throws Error {
+        return on_screen ().context_text;
+    }
+
+    public async string ask_user (string question, Cancellable? cancel) throws Error {
+        return yield on_screen ().ask_user (question, cancel);
+    }
+}
+
 // The "Ask" panel every Oculus app uses for AI help: a question box, the answer as it arrives, and cards for what the model
 // wants to do. The model never changes anything itself, and neither does the app on its behalf: everything goes through the
 // tools the app registered with Marble (ToolRegistry), whose policy decides what runs; a suggestion's Accept button is the
@@ -56,9 +98,13 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
         tools.card.connect (show_card);
         // The panel answers for the core pack where the app has nothing better: the text the person chose to share, and the
         // clarifying question the model may ask
-        registry.provide ("ui.read", this);
-        if (registry.provider_for ("context.read") == null) registry.provide ("context.read", this);
-        if (registry.provider_for ("selection.read") == null) registry.provide ("selection.read", this);
+        var provider = new PanelProvider (this);
+        registry.provide ("ui.read", provider);
+        // The app's own provider stays; an earlier panel's does not
+        foreach (var permission in new string[] { "context.read", "selection.read" }) {
+            var current = registry.provider_for (permission);
+            if (current == null || current is PanelProvider) registry.provide (permission, provider);
+        }
     }
 
     public async string read_context () throws Error {
@@ -269,12 +315,17 @@ public class AskPanel : Gtk.Box, ContextProvider, AskUserProvider {
     // accept button for it. A different system prompt can go with it.
     // With needs false the question works without a selection (writing something new).
     public void add_quick_ask (string label, string question, bool applies = true, string? system = null, bool? needs = null) {
-        var b = new Gtk.Button.with_label (label);
+        var b = new QuickAsk (label) { question = question, applies = applies, system = system, needs = needs };
         css (b, "marble-chip");
-        b.clicked.connect (() => ask (question, applies, system, needs));
+        b.clicked.connect (quick_asked);
         b.visible = true;
         put_chip (quick, b);
         quick.visible = true;
+    }
+
+    private void quick_asked (Gtk.Button button) {
+        var b = (QuickAsk) button;
+        ask (b.question, b.applies, b.system, b.needs);
     }
 
     // Asks about the current context_text. Apps can call this from a menu item with a ready question.

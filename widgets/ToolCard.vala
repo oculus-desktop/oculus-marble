@@ -195,7 +195,7 @@ public class ToolCard : Gtk.Box {
             if (call.offer_always_allow) {
                 var always = add_button (_("Always Allow"), "flat");
                 always.clicked.connect (() => on_person ((t) => {
-                    foreach (var p in tool.permissions) settings.set_choice (app_id, p, Choice.ALLOW);
+                    foreach (var p in call.tool.permissions) settings.set_choice (app_id, p, Choice.ALLOW);
                     allow_with (t);
                 }));
             }

@@ -108,6 +108,26 @@ public class PendingCall : Object {
     }
 }
 
+// What a runner puts in the registry: the runner holds the registry, so the registry must not hold the runner
+internal class RunnerHistory : Object, HistoryProvider {
+    private WeakRef runner;
+
+    public RunnerHistory (ToolRunner runner) {
+        this.runner = WeakRef (runner);
+    }
+
+    public string? last_action_title () {
+        var r = (ToolRunner?) runner.get ();
+        return r != null ? r.last_action_title () : null;
+    }
+
+    public async void undo_last_action () throws Error {
+        var r = (ToolRunner?) runner.get ();
+        if (r == null) throw new ToolError.FAILED ("There is nothing to undo.");
+        yield r.undo_last_action ();
+    }
+}
+
 // The loop of one question: asks the model, hands each tool call it makes to the policy, runs what the policy allows, shows
 // the rest as cards, and gives the answers back to the model until it has nothing more to ask. Every call is logged to Activity.
 // Nothing here knows an app: the tools do.
@@ -146,9 +166,14 @@ public class ToolRunner : Object, HistoryProvider {
                 gate: gate ?? new HumanGate ());
         log_func = ActivityLog.record;
         // undo_last (core pack) asks the runner what the model did last
-        registry.provide ("history.write", this);
+        registry.provide ("history.write", new RunnerHistory (this));
+        publish ();
+        // A method, not a lambda: a lambda using the app_id parameter would have the registry hold the runner
+        registry.changed.connect (publish);
+    }
+
+    private void publish () {
         registry.publish_declaration (app_id);
-        registry.changed.connect (() => registry.publish_declaration (app_id));
     }
 
     private PendingCall? last_done = null;
