@@ -131,6 +131,9 @@ public class ToolRunner : Object, HistoryProvider {
     // Limits of one question (see TurnState); the defaults suit an edit or a lookup
     public int max_rounds { get; set; default = TurnState.MAX_ROUNDS; }
     public int max_calls { get; set; default = TurnState.MAX_CALLS; }
+    // For an app that needs an answer in words: when set, the last round offers no tools and tells the model this, so a model
+    // still looking things up answers with what it has. Unset, the last round is like the others.
+    public string? last_round_prompt { get; set; default = null; }
     public LogFunc? log_func = null;
 
     // A new card: a call to show
@@ -197,13 +200,20 @@ public class ToolRunner : Object, HistoryProvider {
 
         string last = "";
         for (int round = 0; round < turn.max_rounds; round++) {
-            var reply = yield client.chat (model, messages, specs.get_length () > 0 ? specs : null, on_delta, cancel);
+            var offer = specs.get_length () > 0;
+            if (offer && last_round_prompt != null && round == turn.max_rounds - 1) {
+                offer = false;
+                // Added to the system message: some chat templates refuse another message of the person's after a tool result
+                messages.get_object_element (0).set_string_member ("content", sys + "\n\n" + last_round_prompt);
+            }
+            var reply = yield client.chat (model, messages, offer ? specs : null, on_delta, cancel);
             last = reply.content;
-            if (reply.calls.length == 0 || specs.get_length () == 0) return last;
+            if (reply.calls.length == 0 || !offer) return last;
 
             var assistant = new Json.Object ();
             assistant.set_string_member ("role", "assistant");
             assistant.set_string_member ("content", reply.content);
+            if (reply.reasoning != "") assistant.set_string_member ("reasoning_content", reply.reasoning);
             var calls_json = new Json.Array ();
             foreach (var c in reply.calls.data) {
                 var fn = new Json.Object ();

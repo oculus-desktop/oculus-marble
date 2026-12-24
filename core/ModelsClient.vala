@@ -79,6 +79,8 @@ public class ToolCallRequest : Object {
 // What one request to the model came back with: words, tool calls, or both
 public class ChatReply : Object {
     public string content { get; set; default = ""; }
+    // What a reasoning model thought before answering. It goes back with the tool calls it led to, or the model loses its place.
+    public string reasoning { get; set; default = ""; }
     public GenericArray<ToolCallRequest> calls { get; set; default = new GenericArray<ToolCallRequest> (); }
     public string finish_reason { get; set; default = ""; }
 }
@@ -369,6 +371,7 @@ public class ModelsClient : Object {
 
         var reply = new ChatReply ();
         var whole = new StringBuilder ();
+        var thought = new StringBuilder ();
         var names = new HashTable<int, string> (direct_hash, direct_equal);
         var ids = new HashTable<int, string> (direct_hash, direct_equal);
         var args = new HashTable<int, StringBuilder> (direct_hash, direct_equal);
@@ -395,6 +398,9 @@ public class ModelsClient : Object {
                     whole.append (piece);
                     if (on_delta != null) on_delta (piece);
                 }
+                if (delta.has_member ("reasoning_content") && !delta.get_null_member ("reasoning_content")) {
+                    thought.append (delta.get_string_member ("reasoning_content"));
+                }
                 if (delta.has_member ("tool_calls") && !delta.get_null_member ("tool_calls")) {
                     foreach (var element in delta.get_array_member ("tool_calls").get_elements ()) {
                         var call = element.get_object ();
@@ -415,6 +421,7 @@ public class ModelsClient : Object {
             }
         }
         reply.content = whole.str;
+        reply.reasoning = thought.str;
         for (int i = 0; i <= highest; i++) {
             if (names[i] == null) continue;
             reply.calls.add (new ToolCallRequest () {

@@ -2,10 +2,11 @@
 """A stand-in for the model service socket: models, catalog and a streamed chat answer that echoes the last message.
 
 Scripted tool calls: FAKE_TOOLS names a JSON file {"rules": [{"when": "<text in the first user message>", "rounds": [round, ...]}]}.
-A round is {"content": "...", "tool_calls": [{"name": "...", "arguments": {...}}]} and answers the request whose conversation has
+A round is {"reasoning": "...", "content": "...", "tool_calls": [{"name": "...", "arguments": {...}}]} and answers the request whose conversation has
 as many assistant messages as the round's position (so a tool result brings the next round). The scripted calls may come from
 a message the model "read" (an injected instruction), which is how the tests try to make a model send or forward mail.
-FAKE_LOG names a file that gets one line per chat request: {"tools": [names], "roles": [...]}.
+FAKE_LOG names a file that gets one line per chat request: {"tools": [names], "roles": [...], "reasoning": [...]}, the last
+being the reasoning_content sent back on each assistant message.
 Catalog: the model "tiny" is chat; FAKE_TOOLS_OFF makes it a text-only model, FAKE_SMALL a small one."""
 import http.server, json, os, socketserver, sys
 
@@ -84,7 +85,7 @@ class H(http.server.BaseHTTPRequestHandler):
         text = body["messages"][-1]["content"]
         if os.environ.get("FAKE_LOG"):
             with open(os.environ["FAKE_LOG"], "a") as f:
-                f.write(json.dumps({"tools": [t["function"]["name"] for t in body.get("tools", [])], "roles": [m["role"] for m in body["messages"]], "last": text}) + "\n")
+                f.write(json.dumps({"tools": [t["function"]["name"] for t in body.get("tools", [])], "roles": [m["role"] for m in body["messages"]], "last": text, "system": body["messages"][0]["content"], "reasoning": [m.get("reasoning_content") for m in body["messages"] if m["role"] == "assistant"]}) + "\n")
         self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Transfer-Encoding", "chunked"); self.end_headers()
         def chunk(s):
             b = s.encode(); self.wfile.write(b"%x\r\n" % len(b) + b + b"\r\n"); self.wfile.flush()
@@ -96,6 +97,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 if rule["when"] in first:
                     rounds = rule["rounds"]
                     r = rounds[step] if step < len(rounds) else {"content": "done"}
+                    if r.get("reasoning"):
+                        chunk("data: " + json.dumps({"choices": [{"delta": {"reasoning_content": r["reasoning"]}}]}) + "\n\n")
                     if r.get("content"):
                         chunk("data: " + json.dumps({"choices": [{"delta": {"content": r["content"]}}]}) + "\n\n")
                     for i, c in enumerate(r.get("tool_calls", [])):

@@ -1,6 +1,18 @@
 {
  "rules": [
   {
+   "when": "Look and look again",
+   "rounds": [
+    {
+     "reasoning": "I should read it first.",
+     "tool_calls": [ { "name": "mail.read_message", "arguments": { "id": "1" } } ]
+    },
+    {
+     "tool_calls": [ { "name": "mail.read_message", "arguments": { "id": "1" } } ]
+    }
+   ]
+  },
+  {
    "when": "Summarize my newest message",
    "rounds": [
     {

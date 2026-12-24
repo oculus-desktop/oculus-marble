@@ -387,6 +387,27 @@ async void run_runner_tests (MainLoop loop) {
         check (box3.unlabelled == 1 && done_call.state == Marble.CallState.UNDONE, "undo did not run");
         settings3.set_choice ("com.example.Mail", "mail.write", null);
 
+        // --- A model still looking things up at the step limit ---
+        var looker = new Marble.ToolRunner (client, make_registry (new Mailbox ()), "com.example.Mail", new Marble.ToolSettings ()) {
+            max_rounds = 2
+        };
+        looker.log_func = (app, tool, title) => {};
+        var nothing = yield looker.run (model, "You help with mail.", "Look and look again", "", null);
+        check (nothing == "", "without a closing prompt the last round is like the others: '" + nothing + "'");
+        looker.last_round_prompt = "Answer now.";
+        var closing = yield looker.run (model, "You help with mail.", "Look and look again", "", null);
+        check (closing.has_prefix ("echo:"), "the last round gave no words: '" + closing + "'");
+        // What the service saw last: no tools, the closing words, and the thinking sent back with the call it led to
+        string sent = "";
+        FileUtils.get_contents (Environment.get_variable ("MODELS_LOG"), out sent);
+        var requests = sent.strip ().split ("\n");
+        var parser = new Json.Parser ();
+        parser.load_from_data (requests[requests.length - 1]);
+        var request = parser.get_root ().get_object ();
+        check (request.get_array_member ("tools").get_length () == 0, "the last round offered tools");
+        check (request.get_string_member ("system").has_suffix ("\n\nAnswer now."), "the model was not told it was the last round");
+        check (request.get_array_member ("reasoning").get_string_element (0) == "I should read it first.", "the reasoning was not sent back");
+
         // --- A text-only model gets no tools; its answer becomes a draft through the same tool and card ---
         var box4 = new Mailbox ();
         var runner4 = new Marble.ToolRunner (text_client, make_registry (box4), "com.example.Quill", new Marble.ToolSettings ());
