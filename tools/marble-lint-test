@@ -1,0 +1,9 @@
+#!/bin/bash
+# The lint as a meson test, for any app repository. usage: marble-lint-test SOURCE_ROOT [DIR...]   (DIR defaults to src)
+# Reads SOURCE_ROOT/.marble-lint-allow if there is one. Exits 77 (skipped) where python3 is missing.
+here=$(dirname "$(readlink -f "$0")")
+root=${1:?usage: marble-lint-test SOURCE_ROOT [DIR...]}; shift
+command -v python3 >/dev/null || { echo "python3 is not installed: the lint was skipped"; exit 77; }
+dirs=("$@"); [ ${#dirs[@]} -eq 0 ] && dirs=(src)
+cd "$root" || exit 1
+exec python3 -I "$here/check-no-app-actions" --allow "$root/.marble-lint-allow" "${dirs[@]}"

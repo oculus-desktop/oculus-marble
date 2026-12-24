@@ -5,12 +5,14 @@ Every action a model can cause is a Marble tool: registered with Marble.ToolRegi
 Marble.ToolRunner after the policy allows it. So an app's source may not:
   1. use the deprecated Ask panel API (still working until every app has moved to tools; new uses are an error) (AskPanel.accepted / rejected / accept_label): an answer is never "taken" by app code;
   2. call the model service itself for an answer (ModelsClient ask / chat): that goes through AskPanel or Marble.ToolRunner;
-  3. register a tool without a tier and permissions (Marble.FuncTool or a Marble.Tool subclass).
+  3. register a tool without a tier and permissions (Marble.FuncTool or a Marble.Tool subclass);
+  4. run a tool itself (tool.execute (...), tool.apply (...)): only Marble.ToolRunner runs tools, after the policy has decided.
 Code completions (ModelsClient.complete) are a separate local, read-only path and are allowed.
 
 usage: check-no-app-actions [--allow FILE] DIR...   (default allowlist: .marble-lint-allow in the current directory)
-The allowlist has one "path:rule" per line (rule is accepted-api, direct-model or tool-declaration), "#" comments; it is reviewed and
-starts empty.
+       check-no-app-actions --rules                 (lists the rules)
+The allowlist has one "path:rule" per line (rule is accepted-api, direct-model, direct-execute or tool-declaration), "#" comments; it
+is reviewed and starts empty. Apps run it from their tests with the installed helper marble-lint-test (see the README).
 """
 import os, re, sys
 
@@ -20,6 +22,9 @@ RULES = {
                      "uses the deprecated AskPanel accepted/accept_label API: register a Marble tool (a Draft tool's card has the Accept button)"),
     "direct-model": (re.compile(r"\.\s*(ask|chat)\s*\(|\.\s*(ask|chat)\s*\.\s*begin\s*\("),
                      "asks the model directly: use Marble.AskPanel or Marble.ToolRunner so output reaches the app only through tools"),
+    # Tools are run by the runner only. A call like tool.execute (ctx, args) or tool.apply.begin (...) skips the policy and the card.
+    "direct-execute": (re.compile(r"\.\s*(?:execute|apply)\s*(?:\.\s*begin\s*)?\(\s*(?:\w*ctx|\w*context|new\s+Marble\.ToolContext)", re.I),
+                       "runs a tool itself: only Marble.ToolRunner runs tools, after the policy has decided and the card has asked"),
 }
 
 def strip_comments(text):
@@ -85,6 +90,11 @@ def check_file(path, relpath, allow):
     return found
 
 def main(argv):
+    if argv[:1] == ["--rules"]:
+        for rule, (_, why) in RULES.items():
+            print("%s: %s" % (rule, why))
+        print("tool-declaration: registers a tool without a tier and permissions")
+        return 0
     allow_file = ".marble-lint-allow"
     dirs = []
     i = 0

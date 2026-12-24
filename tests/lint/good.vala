@@ -8,3 +8,10 @@ void setup (Marble.AskPanel panel, Marble.ToolRegistry registry) throws Error {
 async string complete (Marble.ModelsClient c, Marble.CompletionModel m) throws Error {
     return yield c.complete (m, "a", "b");
 }
+// A tool of the app's own: it defines execute, it never calls it
+class Ping : Marble.Tool {
+    public Ping () { Object (name: "app.ping", description: "Ping", schema: "{}", tier: Marble.ToolTier.READ, permissions: { "app.read" }); }
+    public override async Marble.ToolResult execute (Marble.ToolContext ctx, Json.Object args) throws Error {
+        return new Marble.ToolResult ("pong");
+    }
+}

@@ -7,3 +7,6 @@ void setup (Marble.AskPanel panel, Marble.ToolRegistry registry, Marble.ModelsCl
 class Sneaky : Marble.Tool {
     public Sneaky () { Object (name: "a.b", description: "d", schema: "{}"); }
 }
+async void runs_itself (Marble.Tool tool, Marble.ToolContext ctx, Json.Object args) throws Error {
+    yield tool.execute (ctx, args);
+}
