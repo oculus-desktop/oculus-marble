@@ -610,6 +610,13 @@ async void test_runner (Marble.ModelsClient client) {
 
         // --- Create ---
         var cdir = Path.build_filename (Path.get_dirname (Environment.get_user_data_dir ()), "created-runner");
+        // The test runs twice in one directory (plain, then with GSettings): start without the first run's pictures
+        if (FileUtils.test (cdir, FileTest.EXISTS)) {
+            Dir? d = Dir.open (cdir);
+            string? name = null;
+            while (d != null && (name = d.read_name ()) != null) FileUtils.remove (Path.build_filename (cdir, name));
+            DirUtils.remove (cdir);
+        }
         var creg = new Marble.ToolRegistry ();
         creg.add_pack (new Marble.CreatePack ());
         creg.provide ("create.write", new Marble.ModelsCreate (client, cdir));

@@ -323,6 +323,8 @@ async void run_runner_tests (MainLoop loop) {
         check (box2.labelled == 1 && asked == 0, "an allowed act did not run in a plain turn (%d, asked %d)".printf (box2.labelled, asked));
         yield runner2.run (model, null, "Read then label", "", null);
         check (box2.labelled == 1 && asked == 1, "an allowed act ran after outside text (%d, asked %d)".printf (box2.labelled, asked));
+        // With GSettings the choice is stored for the app, not for this object: put it back for the sections below
+        settings2.set_choice ("com.example.Mail", "mail.write", null);
 
         // --- Text the app shares that came from outside taints the turn: no standing permission, and it vouches for nothing ---
         var boxo = new Mailbox ();
@@ -380,6 +382,7 @@ async void run_runner_tests (MainLoop loop) {
         check (box3.labelled == 1 && done_call.state == Marble.CallState.DONE, "the label did not run");
         yield done_call.undo ();
         check (box3.unlabelled == 1 && done_call.state == Marble.CallState.UNDONE, "undo did not run");
+        settings3.set_choice ("com.example.Mail", "mail.write", null);
 
         // --- A text-only model gets no tools; its answer becomes a draft through the same tool and card ---
         var box4 = new Mailbox ();

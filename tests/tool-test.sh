@@ -7,7 +7,7 @@ FAKE_TOOLS_OFF=1 FAKE_LOG=$work/text.log python3 -I "$here/fake-service.py" "$wo
 for i in $(seq 50); do [ -S "$work/api.sock" ] && [ -S "$work/text.sock" ] && break; sleep 0.1; done
 MODELS_SOCKET=$work/api.sock MODELS_TEXT_SOCKET=$work/text.sock "$bin" || exit 1
 # Again with the real schema, so the person's choices go through GSettings (a{ss}) as they do in a native app
-data=${OCULUS_MODELS_DATA:-$here/../../oculus-models/data}
+data=${OCULUS_MODELS_DATA:-$here}   # our own copy of the schema, so this leg also runs where oculus-models is not checked out
 if [ -f "$data/com.oculusdesktop.ai.gschema.xml" ] && command -v glib-compile-schemas >/dev/null; then
     mkdir $work/schemas && cp "$data/com.oculusdesktop.ai.gschema.xml" $work/schemas/ && glib-compile-schemas $work/schemas || exit 1
     GSETTINGS_SCHEMA_DIR=$work/schemas GSETTINGS_BACKEND=memory MODELS_SOCKET=$work/api.sock MODELS_TEXT_SOCKET=$work/text.sock "$bin" || { echo "FAIL: with GSettings"; exit 1; }
