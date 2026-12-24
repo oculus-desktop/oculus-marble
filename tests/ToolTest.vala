@@ -88,6 +88,9 @@ void test_decisions () {
     check (Marble.ToolPolicy.decide (Marble.ToolTier.ACT, Marble.Choice.ASK, Marble.ToolSupport.FULL, busy, none).verdict == Marble.Verdict.DENY, "act cap");
     busy.calls = Marble.TurnState.MAX_CALLS;
     check (Marble.ToolPolicy.decide (Marble.ToolTier.READ, Marble.Choice.ALLOW, Marble.ToolSupport.FULL, busy, none).verdict == Marble.Verdict.DENY, "call cap");
+    // An app with a long piece of work may raise the cap
+    busy.max_calls = Marble.TurnState.MAX_CALLS + 1;
+    check (Marble.ToolPolicy.decide (Marble.ToolTier.READ, Marble.Choice.ALLOW, Marble.ToolSupport.FULL, busy, none).verdict == Marble.Verdict.RUN, "raised cap");
     // What the person can see
     var seen = new Marble.TurnState ();
     seen.see ("Reply to Ann <Ann@Example.org>");

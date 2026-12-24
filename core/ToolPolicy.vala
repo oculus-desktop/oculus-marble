@@ -96,6 +96,11 @@ public class TurnState : Object {
     public const int MAX_ACTS = 3;
     public const int MAX_DRAFTS = 5;
 
+    // How many times this turn may ask the model, and how many calls it may make: an app whose question is a long piece of
+    // work (investigating a fault) raises them on its ToolRunner
+    public int max_rounds { get; set; default = MAX_ROUNDS; }
+    public int max_calls { get; set; default = MAX_CALLS; }
+
     public bool tainted { get; private set; default = false; }
     private string[] _sources = {};
     public string[] sources { get { return _sources; } }
@@ -256,7 +261,7 @@ public class ToolPolicy : Object {
         if (choice == Choice.NEVER) {
             return new Decision (Verdict.DENY, _("You turned this off in AI Settings."));
         }
-        if (turn.calls >= TurnState.MAX_CALLS) {
+        if (turn.calls >= turn.max_calls) {
             return new Decision (Verdict.DENY, _("That is as many steps as one question may take."));
         }
         if (tier == ToolTier.ACT && turn.acts >= TurnState.MAX_ACTS) {

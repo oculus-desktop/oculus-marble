@@ -128,6 +128,9 @@ public class ToolRunner : Object, HistoryProvider {
     public string? visible_source { get; set; default = null; }
     // Values the app knows are on the person's screen (the sender and recipients of the message in view)
     public string[] known_values { get; set; default = {}; }
+    // Limits of one question (see TurnState); the defaults suit an edit or a lookup
+    public int max_rounds { get; set; default = TurnState.MAX_ROUNDS; }
+    public int max_calls { get; set; default = TurnState.MAX_CALLS; }
     public LogFunc? log_func = null;
 
     // A new card: a call to show
@@ -172,7 +175,7 @@ public class ToolRunner : Object, HistoryProvider {
     // chose to share). Returns the model's closing words.
     public async string run (ChatModel model, string? system, string user, string visible, ModelsClient.DeltaFunc? on_delta,
                              Cancellable? cancel = null) throws Error {
-        turn = new TurnState ();
+        turn = new TurnState () { max_rounds = max_rounds, max_calls = max_calls };
         turn.see (user);
         if (visible_source != null && visible != "") {
             turn.taint (visible_source);
@@ -193,7 +196,7 @@ public class ToolRunner : Object, HistoryProvider {
         messages.add_object_element (message ("user", visible != "" ? "%s\n\n---\n%s".printf (user, visible) : user));
 
         string last = "";
-        for (int round = 0; round < TurnState.MAX_ROUNDS; round++) {
+        for (int round = 0; round < turn.max_rounds; round++) {
             var reply = yield client.chat (model, messages, specs.get_length () > 0 ? specs : null, on_delta, cancel);
             last = reply.content;
             if (reply.calls.length == 0 || specs.get_length () == 0) return last;
