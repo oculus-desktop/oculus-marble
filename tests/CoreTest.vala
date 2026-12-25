@@ -21,6 +21,22 @@ async void run_tests (MainLoop loop) {
         check (whole == "echo:say hello", "answer was '" + whole + "'");
         check (pieces.length >= 2, "the answer did not arrive in pieces (%u)".printf (pieces.length));
 
+        // The options for a short background answer are sent only when asked for
+        check ((yield client.ask (model, null, "options", null)) == "echo:{\"chat_template_kwargs\": null, \"max_tokens\": null}",
+               "options were sent unasked");
+        client.thinking = false;
+        client.max_tokens = 300;
+        check ((yield client.ask (model, null, "options", null))
+               == "echo:{\"chat_template_kwargs\": {\"enable_thinking\": false}, \"max_tokens\": 300}",
+               "thinking was not turned off");
+        client.thinking = true;
+        client.max_tokens = 0;
+
+        // For background work: the model on the neural processor, unless the person picked another that is still installed
+        var local = yield client.list_local_chat_models ();
+        check (local.length == 1 && local[0].id == "tiny" && local[0].device == "npu", "local chat models were wrong");
+        check ((yield client.find_summary_model ("gone")).id == "tiny", "a removed choice did not fall back");
+
         // A model outside this computer: the service wants to know who asks and that the person agreed, and refuses private
         // content; its words (which name the provider) reach the caller
         var cloud = new Marble.ChatModel ("claude:model", "Claude", "chat");

@@ -100,6 +100,11 @@ public class ModelsClient : Object {
     public bool private_content { get; set; default = false; }
     // The person agreed, in the consent sheet, to send the next request to a model outside this computer
     public bool consent_given { get; set; default = false; }
+    // For ask (): false tells a model that reasons before answering to answer straight away (its reasoning would otherwise
+    // be part of the words, and take most of the time)
+    public bool thinking { get; set; default = true; }
+    // For ask (): the longest answer to make, in tokens; 0 leaves it to the model's server
+    public int max_tokens { get; set; default = 0; }
 
     // Tells the service who is asking and what the person agreed to. Only requests for a model outside this computer
     // carry the agreement; it applies to one request.
@@ -259,6 +264,42 @@ public class ModelsClient : Object {
         throw new ModelsError.NO_MODEL ("No chat model is installed.");
     }
 
+    // Every installed chat and coding model this computer can run now, in the catalog's order, each with where it would run.
+    // These are all local: nothing from a paired computer or a cloud provider is listed.
+    public async GenericArray<ChatModel> list_local_chat_models (Cancellable? cancel = null) throws Error {
+        var installed = new GenericSet<string> (str_hash, str_equal);
+        foreach (var n in (yield get_json ("/v1/models", cancel)).get_object ().get_array_member ("data").get_elements ()) {
+            installed.add (n.get_object ().get_string_member ("id"));
+        }
+        var models = new GenericArray<ChatModel> ();
+        foreach (var n in (yield get_json ("/oculus/v1/catalog", cancel)).get_object ().get_array_member ("models").get_elements ()) {
+            var o = n.get_object ();
+            var id = o.get_string_member ("id");
+            var kind = o.get_string_member ("kind");
+            if (!installed.contains (id) || (kind != "chat" && kind != "coding")) continue;
+            var model = new ChatModel (id, o.get_string_member ("name"), kind);
+            model.small = o.has_member ("small") && o.get_boolean_member ("small");
+            model.tools = o.has_member ("tools") && o.get_boolean_member ("tools");
+            if (o.has_member ("fit")) model.device = o.get_object_member ("fit").get_string_member ("placement");
+            if (model.device != "none") models.add (model);
+        }
+        return models;
+    }
+
+    // The model for short work in the background: the one asked for if it is still here, else one on the neural processor
+    // (quick, and easy on the battery), else the first there is
+    public async ChatModel find_summary_model (string preferred_id = "", Cancellable? cancel = null) throws Error {
+        var models = yield list_local_chat_models (cancel);
+        if (models.length == 0) throw new ModelsError.NO_MODEL ("No chat model is installed.");
+        foreach (var model in models.data) {
+            if (model.id == preferred_id) return model;
+        }
+        foreach (var model in models.data) {
+            if (model.device == "npu") return model;
+        }
+        return models[0];
+    }
+
     // The models the person can pick between, from the service's list route: installed chat and coding models, each saying
     // who serves it and where it runs. An older service without the route gives the models it has, all on this computer.
     public async GenericArray<ChatModel> list_models (Cancellable? cancel = null) throws Error {
@@ -293,6 +334,11 @@ public class ModelsClient : Object {
         b.begin_object ();
         b.set_member_name ("model").add_string_value (model.id);
         b.set_member_name ("stream").add_boolean_value (true);
+        if (!thinking) {
+            b.set_member_name ("chat_template_kwargs").begin_object ();
+            b.set_member_name ("enable_thinking").add_boolean_value (false).end_object ();
+        }
+        if (max_tokens > 0) b.set_member_name ("max_tokens").add_int_value (max_tokens);
         b.set_member_name ("messages").begin_array ();
         if (system != null && system != "") {
             b.begin_object ().set_member_name ("role").add_string_value ("system");

@@ -49,7 +49,7 @@ class H(http.server.BaseHTTPRequestHandler):
             i = min(S.looks, len(steps)) - 1
             self.send_json({"installs": [{"id": "ace", "name": "Music model", "state": steps[i], "done": 1000000 * (i + 1) // 4 if i < 3 else 4000000, "total": 4000000, "speed": 500000, "message": ""}]})
         elif self.path == "/oculus/v1/catalog":
-            self.send_json({"models": [{"id": "ace", "name": "Music", "kind": "music"}, {"id": "coder", "name": "Coder", "kind": "completion", "fim": {"prefix": "<P>", "suffix": "<S>", "middle": "<M>"}}, {"id": "tiny", "name": "Tiny", "kind": "chat", "small": os.environ.get("FAKE_SMALL") is not None, "tools": os.environ.get("FAKE_TOOLS_OFF") is None}]})
+            self.send_json({"models": [{"id": "ace", "name": "Music", "kind": "music"}, {"id": "coder", "name": "Coder", "kind": "completion", "fim": {"prefix": "<P>", "suffix": "<S>", "middle": "<M>"}}, {"id": "tiny", "name": "Tiny", "kind": "chat", "small": os.environ.get("FAKE_SMALL") is not None, "tools": os.environ.get("FAKE_TOOLS_OFF") is None, "fit": {"placement": "npu"}}]})
         else:
             self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers()
     def do_POST(self):
@@ -83,6 +83,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if self.headers.get("X-Oculus-Consent") != "yes":
                 return refuse("consent_required", "The person has not agreed to send this to Anthropic yet.")
         text = body["messages"][-1]["content"]
+        if text == "options":  # says what was asked for besides the messages
+            text = json.dumps({k: body.get(k) for k in ("chat_template_kwargs", "max_tokens")}, sort_keys=True)
         if os.environ.get("FAKE_LOG"):
             with open(os.environ["FAKE_LOG"], "a") as f:
                 f.write(json.dumps({"tools": [t["function"]["name"] for t in body.get("tools", [])], "roles": [m["role"] for m in body["messages"]], "last": text, "system": body["messages"][0]["content"], "reasoning": [m.get("reasoning_content") for m in body["messages"] if m["role"] == "assistant"]}) + "\n")
