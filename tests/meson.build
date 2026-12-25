@@ -112,3 +112,15 @@ if get_option('granite').contains('6')
     test('ask-finalize-6', find_program('bash'), args: [files('ask-legacy-test.sh'), finalize6, meson.current_source_dir(),
          meson.project_build_root() / 'core', meson.project_build_root() / 'gtk3'], env: finalize_env, timeout: 90)
 endif
+
+# The source list needs a display; skipped without one
+if get_option('granite').contains('9')
+    source_list_test = executable(
+        'source-list-test',
+        'SourceListTest.vala',
+        dependencies: [marble9_dep],
+        vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1',
+                    '--vapidir', meson.project_build_root() / 'gtk4', '--pkg', 'marble-9', '--pkg', 'gtk4'],
+    )
+    test('source-list-9', source_list_test)
+endif

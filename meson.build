@@ -1,7 +1,8 @@
 project(
     'oculus-marble',
     'vala', 'c',
-    version: '1.0.0',
+    # Follows the Platform: releases are tagged 27.0-N
+    version: '27.0',
     license: 'LGPL-2.1-or-later',
     meson_version: '>= 1.1'
 )

@@ -7,9 +7,10 @@ package per Granite major, and a toolkit-free part under all of them.
 | --- | --- | --- |
 | `core/` the model service client (`Marble.ModelsClient`) | `oculus-marble-core` | built, tested |
 | `widgets/` the Ask panel source, shared by both builds | | |
+| `gtk4/SourceList.vala` (`Marble.SourceList`): elementary's source list for app sidebars (Code, Mail) | `oculus-marble7`, `oculus-marble9` | built, tested |
 | `gtk4/` widgets for Granite 9 (GTK 4) | `oculus-marble9` | built, checked off-screen |
-| `gtk3/` widgets for Granite 6 (GTK 3: Mail, Files) | `oculus-marble6` | built, checked off-screen |
-| widgets for Granite 7 (GTK 4) | `oculus-marble7` | not written |
+| `gtk3/` widgets for Granite 6 (GTK 3: Files) | `oculus-marble6` | built, checked off-screen |
+| `gtk4/` widgets for Granite 7 (GTK 4: Terminal, Code) | `oculus-marble7` | built |
 
 ## The client
 
@@ -92,3 +93,7 @@ apart. Build with `-Dgranite=6,9` (the default), `-Dgranite=9` or `-Dgranite=6`.
 The Granite 7 build, a suggestion card that shows a diff, Family approval for Act tools (`ToolRunner.acts_need_parent`), a "turn on AI" action that installs the default model from
 the panel (Drift and Atelier do this themselves), conversation history, and tool-free guards against instructions hidden
 in `context_text` (the panel passes it as plain text; apps with untrusted content, mail and web pages, must add their own).
+
+## Versions
+
+Marble is versioned with the Platform: 27.0, released as tags `27.0-1`, `27.0-2`, …
