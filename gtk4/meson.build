@@ -14,7 +14,7 @@ foreach major : get_option('granite')
             'marble-' + major,
             widget_sources,
             # GTK 4 only: elementary's source list, for app sidebars, and the view for settings pages
-            files('SourceList.vala', 'SettingsView.vala'),
+            files('SourceList.vala', 'SettingsView.vala', 'StackSwitcher.vala'),
             dependencies: gtk4_deps,
             vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1', '--define', 'GTK4'],
             vala_header: 'marble-' + major + '.h',

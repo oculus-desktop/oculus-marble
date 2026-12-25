@@ -63,6 +63,7 @@ int main () {
     Gtk.init ();
     Adw.init ();
     Granite.init ();
+    typeof (Marble.SettingsView).ensure ();
 
     var first = new Adw.PreferencesPage ();
     var group = new Adw.PreferencesGroup () { title = "Tracking" };
@@ -121,6 +122,28 @@ int main () {
     view = null;
     spin (500);
     check (finalized, "the view is freed with its window");
+
+    // Inside someone else's navigation view: no second one, and subpages go on the outer
+    var outer = new Adw.NavigationView ();
+    var embedded = new Marble.SettingsView.for_navigation (true) { searchable = false };
+    embedded.stack.add_titled (new Gtk.Label ("a"), "a", "A");
+    outer.add (new Adw.NavigationPage (embedded, "Plug"));
+    var host = new Gtk.Window () { child = outer };
+    host.present ();
+    spin (200);
+    var inner = new GenericArray<unowned Gtk.Widget> ();
+    find_all (embedded, typeof (Adw.NavigationView), inner);
+    check (inner.length == 0, "an embedded view has no navigation view of its own");
+    var sub = new Adw.NavigationPage (new Gtk.Label ("sub"), "Sub");
+    embedded.push_subpage (sub);
+    spin (400);
+    check (outer.visible_page == sub, "its subpages are pushed onto the outer one");
+    host.destroy ();
+
+    var built = new Gtk.Builder.from_string ("""<interface><object class="MarbleSettingsView" id="v"><child>
+        <object class="AdwPreferencesPage"><property name="name">one</property><property name="title">One</property></object>
+        </child></object></interface>""", -1);
+    check (((Marble.SettingsView) built.get_object ("v")).visible_page_name == "one", "pages can be children in a .ui file");
 
     print (failures == 0 ? "PASS\n" : "%d failures\n".printf (failures));
     return failures == 0 ? 0 : 1;

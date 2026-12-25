@@ -84,7 +84,9 @@ in `com.oculusdesktop.ai`), what the model supports (`ChatModel.tools`, `small`)
 behind a `Gtk.StackSwitcher` in the header bar, drawn in the accent colour. Search (the button, Ctrl+F or just typing) finds
 the `Adw.PreferencesRow`s of every page by title and subtitle, and choosing one goes to it. `push_subpage`, `pop_subpage`
 and `add_toast (Granite.Toast)` cover the rest; set `narrow` from a breakpoint to move the tabs to the bottom, and turn
-`searchable` off where the pages have no preference rows.
+`searchable` off where the pages have no preference rows. Pages may also be written as the view's
+children in Blueprint. Inside an `Adw.NavigationView` (a settings plug) make it with `SettingsView.for_navigation ()`, which
+keeps the outer back button. `Marble.StackSwitcher.style ()` gives tabs inside a page the same look.
 
 ## One source, two toolkits
 

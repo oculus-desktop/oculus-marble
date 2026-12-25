@@ -1,14 +1,12 @@
 // A window of settings pages: tabs in the header bar, search over the preference rows, subpages and toasts.
 namespace Marble {
 
-public class SettingsView : Adw.Bin {
+public class SettingsView : Adw.Bin, Gtk.Buildable {
     // One preference row the search can offer
     private class Result : Adw.ActionRow {
         public unowned Gtk.Widget page;
         public unowned Adw.PreferencesRow target;
     }
-
-    private static bool styled = false;
 
     private Gtk.Overlay overlay;
     private Adw.NavigationView navigation;
@@ -27,10 +25,40 @@ public class SettingsView : Adw.Bin {
     private bool _searchable = true;
     private bool _narrow = false;
 
-    /** The title of the pages' header, seen when the tabs are not in it */
+    /**
+     * For a view that is already inside an Adw.NavigationView, such as a settings plug: the view adds none of its own, so
+     * the header keeps the outer back button, and subpages are pushed onto the outer one.
+     */
+    public bool embedded { get; construct; }
+
+    /** Keeps the pages to a readable width; for pages that do not do so themselves */
+    public bool clamped { get; construct; }
+
+    /** The stack the tabs switch, for an app that adds its pages to it or watches it */
+    public Gtk.Stack stack {
+        get { return pages; }
+    }
+
+    private string _title = "";
+
+    /** The title of the pages' header, seen when the tabs are not in it; an embedded view shows the outer page's */
     public string title {
-        get { return root_page.title; }
-        set { root_page.title = value; }
+        get { return _title; }
+        set {
+            _title = value;
+            if (root_page != null) {
+                root_page.title = value;
+            }
+        }
+    }
+
+    public SettingsView () {
+        Object ();
+    }
+
+    /** See embedded and clamped */
+    public SettingsView.for_navigation (bool clamped = false) {
+        Object (embedded: true, clamped: clamped);
     }
 
     public string? visible_page_name {
@@ -62,8 +90,6 @@ public class SettingsView : Adw.Bin {
     }
 
     construct {
-        load_style ();
-
         pages = new Gtk.Stack () {
             transition_type = Gtk.StackTransitionType.CROSSFADE
         };
@@ -109,7 +135,7 @@ public class SettingsView : Adw.Bin {
         content = new Gtk.Stack () {
             vexpand = true
         };
-        content.add_named (pages, "pages");
+        content.add_named (clamped ? (Gtk.Widget) new Adw.Clamp () { child = pages } : pages, "pages");
         content.add_named (new Gtk.ScrolledWindow () {
             child = new Adw.Clamp () { child = results },
             hscrollbar_policy = Gtk.PolicyType.NEVER
@@ -131,13 +157,19 @@ public class SettingsView : Adw.Bin {
         toolbar_view.add_bottom_bar (bottom_switcher);
         search_bar.key_capture_widget = toolbar_view;
 
-        root_page = new Adw.NavigationPage (toolbar_view, _("Settings"));
-        navigation = new Adw.NavigationView ();
-        navigation.add (root_page);
-
-        overlay = new Gtk.Overlay () {
-            child = navigation
-        };
+        overlay = new Gtk.Overlay ();
+        if (embedded) {
+            header_bar.add_css_class (Granite.STYLE_CLASS_FLAT);
+            // A plug's five tabs must not widen its window
+            header_switcher.add_css_class ("slim");
+            overlay.child = toolbar_view;
+        } else {
+            _title = _("Settings");
+            root_page = new Adw.NavigationPage (toolbar_view, _title);
+            navigation = new Adw.NavigationView ();
+            navigation.add (root_page);
+            overlay.child = navigation;
+        }
         child = overlay;
 
         // Methods, not closures: a closure would hold a reference on the view and it would never be freed
@@ -164,12 +196,32 @@ public class SettingsView : Adw.Bin {
         pages.remove (page);
     }
 
+    // Pages written in Blueprint or .ui are children of the view, named by their name or else their title
+    public void add_child (Gtk.Builder builder, Object object, string? type) {
+        var page = object as Adw.PreferencesPage;
+        if (page != null) {
+            add_page (page, page.name ?? page.title, page.title);
+        } else {
+            warning ("Marble.SettingsView takes Adw.PreferencesPage children, not %s", object.get_type ().name ());
+        }
+    }
+
     public void push_subpage (Adw.NavigationPage page) {
-        navigation.push (page);
+        var view = navigation_view ();
+        if (view != null) {
+            view.push (page);
+        }
     }
 
     public void pop_subpage () {
-        navigation.pop ();
+        var view = navigation_view ();
+        if (view != null) {
+            view.pop ();
+        }
+    }
+
+    private Adw.NavigationView? navigation_view () {
+        return navigation ?? (Adw.NavigationView?) get_ancestor (typeof (Adw.NavigationView));
     }
 
     /** Shows one toast at a time, over every page */
@@ -204,12 +256,12 @@ public class SettingsView : Adw.Bin {
             halign = Gtk.Align.CENTER
         };
         ((Gtk.BoxLayout) switcher.layout_manager).homogeneous = true;
-        switcher.add_css_class ("marble-switcher");
+        StackSwitcher.style (switcher);
         return switcher;
     }
 
     private bool on_key_pressed (uint keyval, uint keycode, Gdk.ModifierType state) {
-        if (!searchable || navigation.visible_page != root_page) {
+        if (!searchable || (navigation != null && navigation.visible_page != root_page)) {
             return false;
         }
         if (Gdk.keyval_to_lower (keyval) == Gdk.Key.f && (state & Gdk.ModifierType.CONTROL_MASK) != 0) {
@@ -372,34 +424,6 @@ public class SettingsView : Adw.Bin {
             }
             return Source.REMOVE;
         });
-    }
-
-    private static void load_style () {
-        if (styled) {
-            return;
-        }
-        var display = Gdk.Display.get_default ();
-        if (display == null) {
-            return;
-        }
-        styled = true;
-
-        // Named colours only, so the tabs follow the accent colour and light or dark
-        var provider = new Gtk.CssProvider ();
-        provider.load_from_string ("""
-            stackswitcher.marble-switcher > button { min-height: 0; padding: 5px 14px; }
-            stackswitcher.marble-switcher.compact > button { padding: 5px 3px; }
-            stackswitcher.marble-switcher > button:checked {
-                background-color: @accent_color;
-                background-image: linear-gradient(to bottom, alpha(white, 0.18), alpha(white, 0));
-                border-color: mix(@accent_color, black, 0.25);
-                box-shadow: inset 0 1px 0 0 alpha(white, 0.25), 0 1px 2px alpha(black, 0.25);
-                color: white; font-weight: 600;
-            }
-            stackswitcher.marble-switcher > button:checked label { color: white; text-shadow: 0 1px 1px alpha(black, 0.3); }
-            stackswitcher.marble-switcher > button:focus-visible { outline: 2px solid alpha(@accent_color, 0.5); }
-        """);
-        Gtk.StyleContext.add_provider_for_display (display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
     }
 }
 
