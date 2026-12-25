@@ -19,6 +19,7 @@ widget_sources = files('widgets/AskPanel.vala', 'widgets/ToolCard.vala', 'widget
 
 install_data('tools/check-no-app-actions', 'tools/marble-lint-test', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
 
+subdir('data/icons')
 subdir('core')
 if get_option('granite').contains('6')
     subdir('gtk3')

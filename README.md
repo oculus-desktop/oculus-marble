@@ -21,6 +21,8 @@ runs (D-Bus `GetLoaded`). It reports a missing service (`UNAVAILABLE`) and a mis
 
 ## The Ask panel
 
+Every Ask button uses the icon Marble installs: `ai-ask` in colour (header bars with large icons) or `ai-ask-symbolic`.
+
 `Marble.AskPanel` is the panel Quill, Cellmere, Lectern, Terminal, Web and Mail use. The app sets `system_prompt` (how to
 behave), `context_text` (the selection or the part the person chose to share, sent only when they click Ask) and `hint`, and
 gives the panel its tools with `use_tools (registry, app_id, draft_tool, draft_arg)`. **The panel never changes a document and
