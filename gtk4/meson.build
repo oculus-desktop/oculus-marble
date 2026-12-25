@@ -7,13 +7,14 @@ foreach major : get_option('granite')
             dependency('gtk4', version: '>= 4.14'),
             dependency('granite-' + major),
             dependency('gee-0.8'),
+            dependency('libadwaita-1', version: '>= 1.4'),
         ]
 
         lib = library(
             'marble-' + major,
             widget_sources,
-            # GTK 4 only: elementary's source list, for app sidebars
-            files('SourceList.vala'),
+            # GTK 4 only: elementary's source list, for app sidebars, and the view for settings pages
+            files('SourceList.vala', 'SettingsView.vala'),
             dependencies: gtk4_deps,
             vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1', '--define', 'GTK4'],
             vala_header: 'marble-' + major + '.h',
@@ -36,7 +37,7 @@ foreach major : get_option('granite')
             lib,
             name: 'marble-' + major,
             description: 'Oculus Marble widgets for Granite ' + major,
-            requires: ['marble-core-1', 'gtk4', 'granite-' + major, 'gee-0.8'],
+            requires: ['marble-core-1', 'gtk4', 'granite-' + major, 'gee-0.8', 'libadwaita-1'],
             subdirs: 'marble-' + major
         )
     endif

@@ -8,6 +8,7 @@ package per Granite major, and a toolkit-free part under all of them.
 | `core/` the model service client (`Marble.ModelsClient`) | `oculus-marble-core` | built, tested |
 | `widgets/` the Ask panel source, shared by both builds | | |
 | `gtk4/SourceList.vala` (`Marble.SourceList`): elementary's source list for app sidebars (Code, Mail) | `oculus-marble7`, `oculus-marble9` | built, tested |
+| `gtk4/SettingsView.vala` (`Marble.SettingsView`): settings pages with tabs and search (Oculus Web) | `oculus-marble7`, `oculus-marble9` | built, tested |
 | `gtk4/` widgets for Granite 9 (GTK 4) | `oculus-marble9` | built, checked off-screen |
 | `gtk3/` widgets for Granite 6 (GTK 3: Files) | `oculus-marble6` | built, checked off-screen |
 | `gtk4/` widgets for Granite 7 (GTK 4: Terminal, Code) | `oculus-marble7` | built |
@@ -76,6 +77,14 @@ in `com.oculusdesktop.ai`), what the model supports (`ChatModel.tools`, `small`)
   endif
   ```
   It exits 77 (skipped) without python3. `check-no-app-actions --rules` lists the rules.
+
+## Settings pages
+
+`Marble.SettingsView` is a window or dialog's worth of settings (GTK 4 only): `add_page (widget, name, title)` puts a page
+behind a `Gtk.StackSwitcher` in the header bar, drawn in the accent colour. Search (the button, Ctrl+F or just typing) finds
+the `Adw.PreferencesRow`s of every page by title and subtitle, and choosing one goes to it. `push_subpage`, `pop_subpage`
+and `add_toast (Granite.Toast)` cover the rest; set `narrow` from a breakpoint to move the tabs to the bottom, and turn
+`searchable` off where the pages have no preference rows.
 
 ## One source, two toolkits
 
