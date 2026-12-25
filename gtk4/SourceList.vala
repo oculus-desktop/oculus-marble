@@ -824,7 +824,9 @@ public class SourceList : Gtk.Box {
             uint button = gesture.get_current_button ();
 
             if (button == Gdk.BUTTON_SECONDARY) {
-                list.select_by_user (item);
+                if (list.select_on_secondary_click) {
+                    list.select_by_user (item);
+                }
                 list.popup_context_menu (item, this, x, y);
                 gesture.set_state (Gtk.EventSequenceState.CLAIMED);
                 return;
@@ -904,6 +906,12 @@ public class SourceList : Gtk.Box {
             mark_dirty ();
         }
     }
+
+    /**
+     * Whether opening an item's context menu with the secondary button also selects it. Turn it off where selecting
+     * loads something, so a menu can be used on one item while another stays open.
+     */
+    public bool select_on_secondary_click { get; set; default = true; }
 
     private Item? _selected = null;
     public Item? selected {
