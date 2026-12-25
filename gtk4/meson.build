@@ -24,6 +24,15 @@ foreach major : get_option('granite')
             version: '1.0.0'
         )
 
+        # What the vapi refers to (Adw among it), so apps need no --pkg of their own for that
+        configure_file(
+            input: 'marble.deps.in',
+            output: 'marble-' + major + '.deps',
+            configuration: {'MAJOR': major},
+            install: true,
+            install_dir: get_option('datadir') / 'vala' / 'vapi'
+        )
+
         lib_dep = declare_dependency(
             link_with: lib,
             include_directories: include_directories('.'),

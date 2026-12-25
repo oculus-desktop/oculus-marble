@@ -35,6 +35,15 @@ marble_core = library(
     version: '1.0.0'
 )
 
+# The vapi's API uses Json and Soup, so consumers need no --pkg for them
+configure_file(
+    input: 'marble-core-1.deps',
+    output: 'marble-core-1.deps',
+    copy: true,
+    install: true,
+    install_dir: get_option('datadir') / 'vala' / 'vapi'
+)
+
 marble_core_dep = declare_dependency(
     link_with: marble_core,
     include_directories: include_directories('.'),

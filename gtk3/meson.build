@@ -16,6 +16,15 @@ marble6 = library(
     version: '1.0.0'
 )
 
+# What the vapi refers to, so apps need no --pkg of their own for that
+configure_file(
+    input: 'marble-6.deps',
+    output: 'marble-6.deps',
+    copy: true,
+    install: true,
+    install_dir: get_option('datadir') / 'vala' / 'vapi'
+)
+
 marble6_dep = declare_dependency(
     link_with: marble6,
     include_directories: include_directories('.'),
