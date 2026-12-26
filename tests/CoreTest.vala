@@ -37,6 +37,25 @@ async void run_tests (MainLoop loop) {
         check (local.length == 1 && local[0].id == "tiny" && local[0].device == "npu", "local chat models were wrong");
         check ((yield client.find_summary_model ("gone")).id == "tiny", "a removed choice did not fall back");
 
+        // For work where quality matters: the highest ranked model that fits, then the one that reads the most
+        var ranked = new Marble.ModelsClient (Environment.get_variable ("MODELS_RANKED_SOCKET"));
+        var best = yield ranked.find_best_chat_model ();
+        check (best.id == "wide" && best.rank == 20 && best.context == 32768, "the best model was " + best.id);
+
+        // An answer of a given shape, in one piece
+        var schema = new Json.Object ();
+        schema.set_string_member ("type", "object");
+        var answer = yield client.ask_json (model, "Be brief.", "shape this", schema);
+        check (answer.get_string_member ("text") == "shape this" && !answer.get_boolean_member ("stream")
+               && answer.get_object_member ("schema").get_string_member ("type") == "object", "the request for JSON was wrong");
+        foreach (var bad in new string[] { "not json", "a list", "cut" }) {
+            try {
+                yield client.ask_json (model, null, bad, schema);
+                check (false, "a bad answer was accepted: " + bad);
+            } catch (Marble.ModelsError.FAILED e) {
+            }
+        }
+
         // A model outside this computer: the service wants to know who asks and that the person agreed, and refuses private
         // content; its words (which name the provider) reach the caller
         var cloud = new Marble.ChatModel ("claude:model", "Claude", "chat");

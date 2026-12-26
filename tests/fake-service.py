@@ -10,6 +10,11 @@ being the reasoning_content sent back on each assistant message.
 Catalog: the model "tiny" is chat; FAKE_TOOLS_OFF makes it a text-only model, FAKE_SMALL a small one."""
 import http.server, json, os, socketserver, sys
 
+# FAKE_RANKED adds bigger models to what is installed: a ranked pair, one with more context, and one that does not fit
+RANKED = {i: {"id": i, "name": i, "kind": "chat", "small": False, "context": c, "debug_rank": r, "fit": {"placement": p}}
+          for i, c, r, p in (("good", 8192, 10, "gpu"), ("best", 8192, 20, "gpu"), ("wide", 32768, 20, "gpu-offload"), ("huge", 65536, 40, "none"))} \
+    if os.environ.get("FAKE_RANKED") else {}
+
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def address_string(self): return "unix"
@@ -24,7 +29,7 @@ class H(http.server.BaseHTTPRequestHandler):
         elif os.environ.get("FAKE_AI_OFF") is not None:
             self.send_response(403); self.send_header("Content-Length", "0"); self.end_headers()
         elif self.path == "/v1/models":
-            self.send_json({"data": [{"id": "ace"}, {"id": "coder"}, {"id": "tiny"}]})
+            self.send_json({"data": [{"id": "ace"}, {"id": "coder"}, {"id": "tiny"}] + [{"id": i} for i in RANKED]})
         elif self.path == "/oculus/v1/models":
             small = os.environ.get("FAKE_SMALL") is not None
             models = [
@@ -49,7 +54,7 @@ class H(http.server.BaseHTTPRequestHandler):
             i = min(S.looks, len(steps)) - 1
             self.send_json({"installs": [{"id": "ace", "name": "Music model", "state": steps[i], "done": 1000000 * (i + 1) // 4 if i < 3 else 4000000, "total": 4000000, "speed": 500000, "message": ""}]})
         elif self.path == "/oculus/v1/catalog":
-            self.send_json({"models": [{"id": "ace", "name": "Music", "kind": "music"}, {"id": "coder", "name": "Coder", "kind": "completion", "fim": {"prefix": "<P>", "suffix": "<S>", "middle": "<M>"}}, {"id": "tiny", "name": "Tiny", "kind": "chat", "small": os.environ.get("FAKE_SMALL") is not None, "tools": os.environ.get("FAKE_TOOLS_OFF") is None, "fit": {"placement": "npu"}}]})
+            self.send_json({"models": [{"id": "ace", "name": "Music", "kind": "music"}, {"id": "coder", "name": "Coder", "kind": "completion", "fim": {"prefix": "<P>", "suffix": "<S>", "middle": "<M>"}}, {"id": "tiny", "name": "Tiny", "kind": "chat", "small": os.environ.get("FAKE_SMALL") is not None, "tools": os.environ.get("FAKE_TOOLS_OFF") is None, "fit": {"placement": "npu"}}] + list(RANKED.values())})
         else:
             self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers()
     def do_POST(self):
@@ -83,6 +88,11 @@ class H(http.server.BaseHTTPRequestHandler):
             if self.headers.get("X-Oculus-Consent") != "yes":
                 return refuse("consent_required", "The person has not agreed to send this to Anthropic yet.")
         text = body["messages"][-1]["content"]
+        if body.get("response_format"):  # a JSON answer in one piece, saying what was asked for
+            content = json.dumps({"text": text, "schema": body["response_format"]["json_schema"]["schema"], "stream": body["stream"]})
+            if text == "not json": content = "nope"
+            if text == "a list": content = "[1]"
+            return self.send_json({"choices": [{"message": {"content": content}, "finish_reason": "length" if text == "cut" else "stop"}]})
         if text == "options":  # says what was asked for besides the messages
             text = json.dumps({k: body.get(k) for k in ("chat_template_kwargs", "max_tokens")}, sort_keys=True)
         if os.environ.get("FAKE_LOG"):

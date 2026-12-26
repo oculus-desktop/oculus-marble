@@ -162,6 +162,12 @@ public class SourceList : Gtk.Box {
         public string? badge { get; set; default = ""; }
 
         /**
+         * Whether the item starts where the category names do, keeping no room for an expander. For an item at the
+         * top of the list that stands on its own, above the categories.
+         */
+        public bool flush { get; set; default = false; }
+
+        /**
          * Whether the item's name can be edited from within the source list.
          *
          * When this property is set to //true//, users can edit the item by pressing
@@ -737,7 +743,7 @@ public class SourceList : Gtk.Box {
                 : "pan-end-symbolic";
 
             bool can_expand = expandable != null && expandable.collapsible && expandable.n_children > 0;
-            primary_expander.visible = !category;
+            primary_expander.visible = !category && !item.flush;
             primary_expander.icon_name = expander_icon;
             primary_expander.opacity = can_expand ? 1.0 : 0.0;
 
@@ -746,6 +752,8 @@ public class SourceList : Gtk.Box {
 
             icon.visible = !category && item.icon != null;
             icon.gicon = item.icon;
+            // Where the expander is kept, it gives an icon its room; without it the name would touch
+            icon.margin_end = item.flush ? 4 : 0;
 
             if (item.markup != null) {
                 label.use_markup = true;

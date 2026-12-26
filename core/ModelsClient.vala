@@ -41,6 +41,10 @@ public class ChatModel : Object {
     public string origin { get; set; default = "local"; }
     // Where it would run on this computer: npu, gpu, gpu-offload or cpu ("" when not known or not local)
     public string device { get; set; default = ""; }
+    // From the catalog: the longest prompt and answer together, in tokens (0 when not known)
+    public int context { get; set; default = 0; }
+    // From the catalog: the service's ordering of how capable a model is, higher is better (0 when not ranked)
+    public int rank { get; set; default = 0; }
 
     public bool is_local {
         get { return origin == "local"; }
@@ -281,6 +285,8 @@ public class ModelsClient : Object {
             model.small = o.has_member ("small") && o.get_boolean_member ("small");
             model.tools = o.has_member ("tools") && o.get_boolean_member ("tools");
             if (o.has_member ("fit")) model.device = o.get_object_member ("fit").get_string_member ("placement");
+            if (o.has_member ("context")) model.context = (int) o.get_int_member ("context");
+            if (o.has_member ("debug_rank")) model.rank = (int) o.get_int_member ("debug_rank");
             if (model.device != "none") models.add (model);
         }
         return models;
@@ -298,6 +304,18 @@ public class ModelsClient : Object {
             if (model.device == "npu") return model;
         }
         return models[0];
+    }
+
+    // The most capable model on this computer, for work whose quality matters more than its speed: not a small one, the
+    // highest ranked, and among equals the one that reads the most
+    public async ChatModel find_best_chat_model (Cancellable? cancel = null) throws Error {
+        ChatModel? best = null;
+        foreach (var model in (yield list_local_chat_models (cancel)).data) {
+            if (model.small) continue;
+            if (best == null || model.rank > best.rank || (model.rank == best.rank && model.context > best.context)) best = model;
+        }
+        if (best == null) throw new ModelsError.NO_MODEL ("No capable chat model is installed.");
+        return best;
     }
 
     // The models the person can pick between, from the service's list route: installed chat and coding models, each saying
@@ -386,6 +404,82 @@ public class ModelsClient : Object {
             }
         }
         return whole.str;
+    }
+
+    // Asks for an answer that is a JSON object of the given shape (a JSON schema), in one piece, without reasoning first.
+    // A model on the neural processor does not follow the shape, so what comes back still has to be checked.
+    public async Json.Object ask_json (ChatModel model, string? system, string user, Json.Object schema,
+                                       Cancellable? cancel = null) throws Error {
+        var messages = new Json.Array ();
+        if (system != null && system != "") messages.add_object_element (text_message ("system", system));
+        messages.add_object_element (text_message ("user", user));
+
+        var named = new Json.Object ();
+        named.set_string_member ("name", "answer");
+        named.set_object_member ("schema", schema);
+        var format = new Json.Object ();
+        format.set_string_member ("type", "json_schema");
+        format.set_object_member ("json_schema", named);
+        var kwargs = new Json.Object ();
+        kwargs.set_boolean_member ("enable_thinking", false);
+
+        var root = new Json.Object ();
+        root.set_string_member ("model", model.id);
+        root.set_boolean_member ("stream", false);
+        root.set_double_member ("temperature", 0.2);
+        if (max_tokens > 0) root.set_int_member ("max_tokens", max_tokens);
+        root.set_object_member ("chat_template_kwargs", kwargs);
+        root.set_object_member ("response_format", format);
+        root.set_array_member ("messages", messages);
+        var gen = new Json.Generator ();
+        var node = new Json.Node (Json.NodeType.OBJECT);
+        node.set_object (root);
+        gen.root = node;
+
+        var msg = new Soup.Message ("POST", "http://localhost/v1/chat/completions");
+        msg.set_request_body_from_bytes ("application/json", new Bytes (gen.to_data (null).data));
+        stamp (msg, model);
+        InputStream input;
+        try {
+            input = yield session.send_async (msg, Priority.DEFAULT, cancel);
+        } catch (IOError.CANCELLED e) {
+            throw e;
+        } catch (Error e) {
+            throw new ModelsError.UNAVAILABLE ("The model service is not running: %s", e.message);
+        }
+        if (msg.status_code != 200) yield refuse (msg, input, cancel);
+        var body = new MemoryOutputStream.resizable ();
+        yield body.splice_async (input, OutputStreamSpliceFlags.CLOSE_SOURCE, Priority.DEFAULT, cancel);
+        body.write ("\0".data[0:1]);
+        body.close ();
+
+        try {
+            var parser = new Json.Parser ();
+            parser.load_from_data ((string) body.get_data ());
+            var choice = parser.get_root ().get_object ().get_array_member ("choices").get_object_element (0);
+            if (choice.has_member ("finish_reason") && !choice.get_null_member ("finish_reason")
+                && choice.get_string_member ("finish_reason") == "length") {
+                throw new ModelsError.FAILED ("The answer was cut off.");
+            }
+            var answer = new Json.Parser ();
+            answer.load_from_data (choice.get_object_member ("message").get_string_member ("content"));
+            var result = answer.get_root ();
+            if (result == null || result.get_node_type () != Json.NodeType.OBJECT) {
+                throw new ModelsError.FAILED ("The model did not answer with an object.");
+            }
+            return result.dup_object ();
+        } catch (ModelsError e) {
+            throw e;
+        } catch (Error e) {
+            throw new ModelsError.FAILED ("The model's answer could not be read: %s", e.message);
+        }
+    }
+
+    private static Json.Object text_message (string role, string content) {
+        var o = new Json.Object ();
+        o.set_string_member ("role", role);
+        o.set_string_member ("content", content);
+        return o;
     }
 
     // One round of a conversation: the messages so far (OpenAI chat form), optionally with tools the model may call. The words
