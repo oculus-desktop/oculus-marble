@@ -246,7 +246,23 @@ private void test_crumb_input (Fixture* unused) {
     assert_true (f.crumbs.on_drop (value, second, 5));
     assert_false (f.crumbs.on_drop (value, f.crumbs.get_width () - 1, 5));
     assert_cmpstr (f.take (), CompareOperator.EQ, "dropped 1;");
+
+    var details = new CrumbDropDetails ();
+    f.crumbs.drop_hover.connect (details.on_hover);
+    assert_true (f.crumbs.on_drop_motion (second, 5, Gdk.DragAction.ASK, Gdk.ModifierType.ALT_MASK)
+                 == Gdk.DragAction.ASK);
+    assert_cmpstr (details.seen, CompareOperator.EQ, "1 %u %d,5 %u".printf (
+        (uint) Gdk.DragAction.ASK, (int) second, (uint) Gdk.ModifierType.ALT_MASK));
     f.window.destroy ();
+}
+
+private class CrumbDropDetails : Object {
+    public string seen = "";
+
+    public Gdk.DragAction on_hover (int index, Gdk.DragAction offered, double x, double y, Gdk.ModifierType state) {
+        seen = "%d %u %d,%d %u".printf (index, (uint) offered, (int) x, (int) y, (uint) state);
+        return Gdk.DragAction.COPY;
+    }
 }
 
 private void test_crumb_animation (Fixture* unused) {

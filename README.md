@@ -104,7 +104,12 @@ keeps the outer back button. `Marble.StackSwitcher.style ()` gives tabs inside a
 The three file views share `Marble.FileView`: items are `Marble.FileItem`s (name, icon, thumbnail, emblems, state, colour
 tag; emit `changed`), the signals `activated`, `context_menu_requested`, `middle_clicked`, `characters_typed`, `renamed`,
 `drag_requested`, `drop_hover` and `dropped` carry items, and `zoom_level`, `select_item`, `select_all`, `reveal_item`,
-`rename_selected` and `set_drop_types` work the same. `Marble.FileGrid` takes a `Gtk.SelectionModel` (zoom 0 to 5).
+`rename_selected` and `set_drop_types` work the same. `drop_hover` and `dropped` also pass the actions the source
+offers, the pointer in the view and the modifier state (a handler may leave them off). Drags and drop targets offer
+`Gdk.DragAction.ASK`: a right-button drag offers only that, so while `drag_requested` has a handler a right click on an
+item asks for its menu on release; an answer the source does not offer becomes `ASK`. An `UNAVAILABLE` item is colourless
+and fainter than a `CUT` one, name included. `FileList` and `FileColumns` have `folders_first` (on), and `FileList` emits
+`expanded_changed` (item, expanded). `Marble.FileGrid` takes a `Gtk.SelectionModel` (zoom 0 to 5).
 `Marble.FileList` takes the folder's `GLib.ListModel` and a function giving a folder's children (zoom 0 to 4); add text
 columns with `add_column` (a text function and a sorter), and call `resort` after renames. `Marble.FileColumns` takes the
 same two (zoom 0 to 3), shows the app's widget for one selected file (`set_preview`), and leaves changing its root to the
@@ -125,7 +130,9 @@ from; `start_editing`, `start_search`, `accepted`, `text_edited`), a refresh but
 the address; `keep_buttons_while_editing` and `select_all_on_click = false` give a file manager's behaviour.
 
 `Marble.Breadcrumbs` shows `Marble.Crumb`s (`set_crumbs`), with `activated` (with the modifiers), `middle_clicked`,
-`context_menu_requested`, `drop_hover` and `dropped` by index. What a crumb or an address means is the app's.
+`context_menu_requested`, `drop_hover` and `dropped` by index, the drop signals with the same arguments and `ASK` as the
+file views'. `Marble.SourceList`'s `files_dropped` and `files_inserted` pass the actions, pointer and modifiers too. What a
+crumb or an address means is the app's.
 `-Dexamples=true` builds `tests/navigation-example`.
 
 ## One source, two toolkits

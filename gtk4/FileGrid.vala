@@ -72,6 +72,8 @@ public class FileGrid : Gtk.Widget, FileView {
     private uint reveal_position = 0;
     private int reveal_frames = 0;
     private int drop_position = -1;
+    /** The right button is down on an item, which may yet be dragged */
+    private bool menu_pending = false;
 
     class construct {
         set_css_name ("filegrid");
@@ -134,11 +136,6 @@ public class FileGrid : Gtk.Widget, FileView {
         filecell.drop-target:not(.selected) .helper { opacity: 1; filter: grayscale(1) brightness(1.35); }
         filecell:hover .icon,
         filecell.drop-target .icon { filter: brightness(1.2); }
-        filecell.file-hidden .icon { filter: contrast(0.5604) brightness(1.0706); }
-        filecell.file-hidden:hover .icon { filter: contrast(0.5604) brightness(1.0706) brightness(1.2); }
-        filecell.night.file-hidden .icon { filter: contrast(0.885) brightness(0.678); }
-        filecell.night.file-hidden:hover .icon { filter: contrast(0.885) brightness(0.678) brightness(1.2); }
-        filecell.file-cut .icon { opacity: 0.5; }
     """;
 
     public FileGrid (Gtk.SelectionModel model) {
@@ -187,19 +184,22 @@ public class FileGrid : Gtk.Widget, FileView {
         drag.drag_end.connect (on_drag_end);
         add_controller (drag);
 
+        // Any button, so that the right one can drag too
         var source = new Gtk.DragSource () {
-            actions = Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
+            button = 0,
+            actions = source_actions (Gdk.BUTTON_PRIMARY),
             propagation_phase = Gtk.PropagationPhase.CAPTURE
         };
         source.prepare.connect (on_drag_prepare);
         add_controller (source);
 
         drop_target = new Gtk.DropTarget (Type.INVALID,
-                                          Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK);
-        drop_target.enter.connect (on_drop_motion);
-        drop_target.motion.connect (on_drop_motion);
+                                          Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK
+                                          | Gdk.DragAction.ASK);
+        drop_target.enter.connect (on_target_motion);
+        drop_target.motion.connect (on_target_motion);
         drop_target.leave.connect (on_drop_leave);
-        drop_target.drop.connect (on_drop);
+        drop_target.drop.connect (on_target_drop);
         add_controller (drop_target);
 
         var keys = new Gtk.EventControllerKey () { propagation_phase = Gtk.PropagationPhase.CAPTURE };
@@ -626,6 +626,7 @@ public class FileGrid : Gtk.Widget, FileView {
         press_position = position;
         press_hit = hit;
         press_done = true;
+        menu_pending = false;
 
         // Clicks in the rename field are its own
         var cell = position >= 0 ? cell_at (position) : null;
@@ -647,7 +648,12 @@ public class FileGrid : Gtk.Widget, FileView {
             } else if (!model.is_selected (position)) {
                 select (position);
             }
-            context_menu_requested (position < 0 ? null : item_at (position), x, y);
+            if (position >= 0 && hit != FileHit.HELPER
+                && Signal.has_handler_pending (this, Signal.lookup ("drag-requested", typeof (FileView)), 0, false)) {
+                menu_pending = true;
+            } else {
+                context_menu_requested (position < 0 ? null : item_at (position), x, y);
+            }
         } else if (button == Gdk.BUTTON_MIDDLE) {
             if (hit == FileHit.NAME) {
                 middle_clicked (item_at (position));
@@ -680,6 +686,11 @@ public class FileGrid : Gtk.Widget, FileView {
 
     /** A plain click acts on release, so that it can turn into a drag instead */
     internal void release (uint button, double x, double y) {
+        if (button == Gdk.BUTTON_SECONDARY && menu_pending) {
+            menu_pending = false;
+            context_menu_requested (item_at (press_position), x, y);
+            return;
+        }
         if (button != Gdk.BUTTON_PRIMARY || press_done) {
             return;
         }
@@ -729,8 +740,14 @@ public class FileGrid : Gtk.Widget, FileView {
         if (!model.is_selected (position)) {
             select (position);
         }
+        var button = source.get_current_button ();
+        if (button == Gdk.BUTTON_MIDDLE) {
+            return null;
+        }
+        source.actions = source_actions (button);
         var provider = drag_requested ();
         if (provider != null) {
+            menu_pending = false;
             press_done = true;
             var cell = cell_at (position);
             Graphene.Rect bounds = {};
@@ -741,10 +758,25 @@ public class FileGrid : Gtk.Widget, FileView {
         return provider;
     }
 
-    internal Gdk.DragAction on_drop_motion (double x, double y) {
+    private Gdk.DragAction on_target_motion (Gtk.DropTarget target, double x, double y) {
+        var drop = target.get_current_drop ();
+        return on_drop_motion (x, y, drop != null ? drop.actions : Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
+                              target.get_current_event_state ());
+    }
+
+    private bool on_target_drop (Gtk.DropTarget target, Value value, double x, double y) {
+        var drop = target.get_current_drop ();
+        return on_drop (value, x, y, drop != null ? drop.actions : Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
+                              target.get_current_event_state ());
+    }
+
+    internal Gdk.DragAction on_drop_motion (double x, double y,
+                                            Gdk.DragAction offered = Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
+                                            Gdk.ModifierType state = 0) {
         int position;
         hit_test (x, y, out position);
-        var action = drop_hover (position < 0 ? null : item_at (position));
+        var action = drop_hover (position < 0 ? null : item_at (position), offered, x, y, state);
+        action = asked (action, offered);
         show_drop (action != 0 ? position : -1);
         return action;
     }
@@ -769,11 +801,13 @@ public class FileGrid : Gtk.Widget, FileView {
         show_drop (-1);
     }
 
-    internal bool on_drop (Value value, double x, double y) {
+    internal bool on_drop (Value value, double x, double y,
+                           Gdk.DragAction offered = Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
+                           Gdk.ModifierType state = 0) {
         int position;
         hit_test (x, y, out position);
         show_drop (-1);
-        return dropped (position < 0 ? null : item_at (position), value);
+        return dropped (position < 0 ? null : item_at (position), value, offered, x, y, state);
     }
 
     // The rubberband. Its start is kept in content coordinates, so that it stays put while the view scrolls

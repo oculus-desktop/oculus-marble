@@ -188,6 +188,27 @@ public class FileCell : Gtk.Widget {
         set_css_name ("filecell");
     }
 
+    // How a file's state looks, in every view. An unavailable file is fainter than a cut one, colourless, and its name
+    // is faded too
+    private const string CSS = """
+        filecell.file-hidden .icon { filter: contrast(0.5604) brightness(1.0706); }
+        filecell.file-hidden:hover .icon { filter: contrast(0.5604) brightness(1.0706) brightness(1.2); }
+        filecell.night.file-hidden .icon { filter: contrast(0.885) brightness(0.678); }
+        filecell.night.file-hidden:hover .icon { filter: contrast(0.885) brightness(0.678) brightness(1.2); }
+        filecell.file-cut .icon { opacity: 0.5; }
+        filecell.file-unavailable .icon, filecell.file-unavailable:hover .icon { opacity: 0.3; filter: grayscale(1); }
+        filecell.file-unavailable > label { opacity: 0.55; }
+    """;
+
+    static construct {
+        var display = Gdk.Display.get_default ();
+        if (display != null) {
+            var css = new Gtk.CssProvider ();
+            css.load_from_string (CSS);
+            Gtk.StyleContext.add_provider_for_display (display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+        }
+    }
+
     construct {
         halign = Gtk.Align.START;
         overflow = Gtk.Overflow.VISIBLE;
@@ -373,7 +394,8 @@ public class FileCell : Gtk.Widget {
     private void refresh () {
         var state = item != null ? item.get_state () : FileItemState.NONE;
         toggle_class ("file-hidden", FileItemState.HIDDEN in state);
-        toggle_class ("file-cut", FileItemState.CUT in state || FileItemState.UNAVAILABLE in state);
+        toggle_class ("file-cut", FileItemState.CUT in state);
+        toggle_class ("file-unavailable", FileItemState.UNAVAILABLE in state);
         toggle_class ("drop-target", FileItemState.DROP_TARGET in state);
         placeholder = item is PlaceholderItem;
         helper.visible = !placeholder;

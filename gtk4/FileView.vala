@@ -36,11 +36,22 @@ public interface FileView : Gtk.Widget {
     public signal void characters_typed (string text);
     /** The user gave an item a new name. The application renames the file and updates its model */
     public signal void renamed (FileItem item, string new_name);
-    /** The selected items are being dragged: return what they carry, or null for no drag */
+    /**
+     * The selected items are being dragged: return what they carry, or null for no drag. A drag with the right button
+     * offers only {@link Gdk.DragAction.ASK}; while this has a handler, a right click on an item asks for its menu
+     * when the button is let go, not when it goes down.
+     */
     public signal Gdk.ContentProvider? drag_requested ();
-    /** What a drop here would do; item is null over blank space */
-    public signal Gdk.DragAction drop_hover (FileItem? item);
-    public signal bool dropped (FileItem? item, Value value);
+    /**
+     * What a drop here would do; item is null over blank space. offered is what the source allows as things stand,
+     * (x, y) the pointer in this widget and state the keys and buttons held. Handlers may leave off the arguments they
+     * do not need. Returning an action the source does not offer, when it offers {@link Gdk.DragAction.ASK}, asks.
+     */
+    public signal Gdk.DragAction drop_hover (FileItem? item, Gdk.DragAction offered, double x, double y,
+                                             Gdk.ModifierType state);
+    /** Something was dropped; the arguments are those of {@link drop_hover} */
+    public signal bool dropped (FileItem? item, Value value, Gdk.DragAction offered, double x, double y,
+                                Gdk.ModifierType state);
 
     /** From 0 (smallest) */
     public abstract int zoom_level { get; set; }
@@ -65,6 +76,18 @@ public interface FileView : Gtk.Widget {
     public void zoom_out () {
         zoom_level--;
     }
+}
+
+/** What a drag that starts with a button offers: the right one asks what to do when it is let go */
+internal Gdk.DragAction source_actions (uint button) {
+    return button == Gdk.BUTTON_SECONDARY
+        ? Gdk.DragAction.ASK
+        : Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK | Gdk.DragAction.ASK;
+}
+
+/** The action to answer a source with: one it does not offer becomes asking, where it offers that */
+internal Gdk.DragAction asked (Gdk.DragAction action, Gdk.DragAction offered) {
+    return action != 0 && (action & offered) == 0 && (offered & Gdk.DragAction.ASK) != 0 ? Gdk.DragAction.ASK : action;
 }
 
 /** The rubberband, drawn by the theme */

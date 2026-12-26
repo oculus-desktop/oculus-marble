@@ -51,6 +51,8 @@ public abstract class FileRows : Gtk.Widget, FileView {
     private uint scroll_tick = 0;
 
     private int drop_position = -1;
+    /** The right button is down on an item, which may yet be dragged */
+    private bool menu_pending = false;
     private uint spring = 0;
 
     internal EditableLabel? editor;
@@ -185,19 +187,22 @@ public abstract class FileRows : Gtk.Widget, FileView {
         drag.drag_end.connect (on_drag_end);
         add_controller (drag);
 
+        // Any button, so that the right one can drag too
         var source = new Gtk.DragSource () {
-            actions = Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
+            button = 0,
+            actions = source_actions (Gdk.BUTTON_PRIMARY),
             propagation_phase = Gtk.PropagationPhase.CAPTURE
         };
         source.prepare.connect (on_drag_prepare);
         add_controller (source);
 
         drop_target = new Gtk.DropTarget (Type.INVALID,
-                                          Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK);
-        drop_target.enter.connect (on_drop_motion);
-        drop_target.motion.connect (on_drop_motion);
+                                          Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK
+                                          | Gdk.DragAction.ASK);
+        drop_target.enter.connect (on_target_motion);
+        drop_target.motion.connect (on_target_motion);
         drop_target.leave.connect (on_drop_leave);
-        drop_target.drop.connect (on_drop);
+        drop_target.drop.connect (on_target_drop);
         add_controller (drop_target);
 
         var keys = new Gtk.EventControllerKey () { propagation_phase = Gtk.PropagationPhase.CAPTURE };
@@ -665,10 +670,15 @@ public abstract class FileRows : Gtk.Widget, FileView {
         var control = Gdk.ModifierType.CONTROL_MASK in modifiers;
         var shift = Gdk.ModifierType.SHIFT_MASK in modifiers;
 
+        menu_pending = false;
         if (button == Gdk.BUTTON_SECONDARY) {
             if (on_item (hit) || hit == FileHit.HELPER) {
                 if (!model.is_selected (position)) {
                     select (position);
+                }
+                if (on_item (hit) && drags ()) {
+                    menu_pending = true;
+                    return false;
                 }
                 context_menu_requested (item_at (position), x, y);
             } else {
@@ -725,6 +735,11 @@ public abstract class FileRows : Gtk.Widget, FileView {
     }
 
     internal void release (uint button, double x, double y) {
+        if (button == Gdk.BUTTON_SECONDARY && menu_pending) {
+            menu_pending = false;
+            context_menu_requested (item_at (press_position), x, y);
+            return;
+        }
         if (button != Gdk.BUTTON_PRIMARY || press_done) {
             return;
         }
@@ -734,6 +749,11 @@ public abstract class FileRows : Gtk.Widget, FileView {
         if (position == press_position && on_item (hit) && on_item (press_hit) && is_folder (position)) {
             open_folder (position);
         }
+    }
+
+    /** Whether items can be dragged out at all */
+    internal virtual bool drags () {
+        return Signal.has_handler_pending (this, Signal.lookup ("drag-requested", typeof (FileView)), 0, false);
     }
 
     private void on_motion (Gtk.EventControllerMotion controller, double x, double y) {
@@ -755,8 +775,14 @@ public abstract class FileRows : Gtk.Widget, FileView {
         if (!model.is_selected (position)) {
             select (position);
         }
+        var button = source.get_current_button ();
+        if (button == Gdk.BUTTON_MIDDLE) {
+            return null;
+        }
+        source.actions = source_actions (button);
         var provider = drag_requested ();
         if (provider != null) {
+            menu_pending = false;
             press_done = true;
             var cell = get_cell (position);
             var icon = Gtk.IconTheme.get_for_display (get_display ()).lookup_by_gicon (
@@ -766,10 +792,25 @@ public abstract class FileRows : Gtk.Widget, FileView {
         return provider;
     }
 
-    internal Gdk.DragAction on_drop_motion (double x, double y) {
+    private Gdk.DragAction on_target_motion (Gtk.DropTarget target, double x, double y) {
+        var drop = target.get_current_drop ();
+        return on_drop_motion (x, y, drop != null ? drop.actions : Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
+                              target.get_current_event_state ());
+    }
+
+    private bool on_target_drop (Gtk.DropTarget target, Value value, double x, double y) {
+        var drop = target.get_current_drop ();
+        return on_drop (value, x, y, drop != null ? drop.actions : Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
+                              target.get_current_event_state ());
+    }
+
+    internal Gdk.DragAction on_drop_motion (double x, double y,
+                                            Gdk.DragAction offered = Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
+                                            Gdk.ModifierType state = 0) {
         int position;
         hit_test (x, y, out position);
-        var action = drop_hover (position < 0 ? null : item_at (position));
+        var action = drop_hover (position < 0 ? null : item_at (position), offered, x, y, state);
+        action = asked (action, offered);
         show_drop (action != 0 ? position : -1);
         return action;
     }
@@ -810,11 +851,13 @@ public abstract class FileRows : Gtk.Widget, FileView {
         show_drop (-1);
     }
 
-    internal bool on_drop (Value value, double x, double y) {
+    internal bool on_drop (Value value, double x, double y,
+                           Gdk.DragAction offered = Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
+                           Gdk.ModifierType state = 0) {
         int position;
         hit_test (x, y, out position);
         show_drop (-1);
-        return dropped (position < 0 ? null : item_at (position), value);
+        return dropped (position < 0 ? null : item_at (position), value, offered, x, y, state);
     }
 
     // The rubberband. Its start is kept in content coordinates, so that it stays put while the view scrolls

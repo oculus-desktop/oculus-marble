@@ -15,7 +15,7 @@ public enum FileItemState {
     HIDDEN,
     /** Cut to the clipboard: the icon is half transparent */
     CUT,
-    /** Cannot be reached at the moment (not mounted, offline): drawn like a cut file */
+    /** Cannot be reached at the moment (not mounted, offline): colourless and fainter than a cut file, name and all */
     UNAVAILABLE,
     /** Something is being dragged over it: looks hovered */
     DROP_TARGET,

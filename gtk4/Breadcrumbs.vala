@@ -64,9 +64,17 @@ public class Breadcrumbs : Gtk.Widget {
     public signal void middle_clicked (int index);
     /** A menu is wanted for a crumb, at a point of this widget */
     public signal void context_menu_requested (int index, double x, double y);
-    /** What a drop on a crumb would do. Nothing is taken until {@link set_drop_types} is called */
-    public signal Gdk.DragAction drop_hover (int index);
-    public signal bool dropped (int index, Value value);
+    /**
+     * What a drop on a crumb would do. Nothing is taken until {@link set_drop_types} is called. offered is what the
+     * source allows as things stand, (x, y) the pointer in this widget and state the keys and buttons held. Handlers
+     * may leave off the arguments they do not need. Returning an action the source does not offer, when it offers
+     * {@link Gdk.DragAction.ASK}, asks.
+     */
+    public signal Gdk.DragAction drop_hover (int index, Gdk.DragAction offered, double x, double y,
+                                             Gdk.ModifierType state);
+    /** Something was dropped; the arguments are those of {@link drop_hover} */
+    public signal bool dropped (int index, Value value, Gdk.DragAction offered, double x, double y,
+                                Gdk.ModifierType state);
 
     private GenericArray<Part> parts = new GenericArray<Part> ();
     /** How many of the parts are on their way out: always the last ones */
@@ -111,11 +119,12 @@ public class Breadcrumbs : Gtk.Widget {
         add_controller (click);
 
         drop_target = new Gtk.DropTarget (Type.INVALID,
-                                          Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK);
-        drop_target.enter.connect (on_drop_motion);
-        drop_target.motion.connect (on_drop_motion);
+                                          Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK
+                                          | Gdk.DragAction.ASK);
+        drop_target.enter.connect (on_target_motion);
+        drop_target.motion.connect (on_target_motion);
         drop_target.leave.connect (on_drop_leave);
-        drop_target.drop.connect (on_drop);
+        drop_target.drop.connect (on_target_drop);
         add_controller (drop_target);
     }
 
@@ -391,9 +400,26 @@ public class Breadcrumbs : Gtk.Widget {
         }
     }
 
-    internal Gdk.DragAction on_drop_motion (double x, double y) {
+    private Gdk.DragAction on_target_motion (Gtk.DropTarget target, double x, double y) {
+        var drop = target.get_current_drop ();
+        return on_drop_motion (x, y, drop != null ? drop.actions : Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
+                              target.get_current_event_state ());
+    }
+
+    private bool on_target_drop (Gtk.DropTarget target, Value value, double x, double y) {
+        var drop = target.get_current_drop ();
+        return on_drop (value, x, y, drop != null ? drop.actions : Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
+                              target.get_current_event_state ());
+    }
+
+    internal Gdk.DragAction on_drop_motion (double x, double y,
+                                            Gdk.DragAction offered = Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
+                                            Gdk.ModifierType state = 0) {
         int index = crumb_at (x);
-        var action = index < 0 ? (Gdk.DragAction) 0 : drop_hover (index);
+        var action = index < 0 ? (Gdk.DragAction) 0 : drop_hover (index, offered, x, y, state);
+        if (action != 0 && (action & offered) == 0 && (offered & Gdk.DragAction.ASK) != 0) {
+            action = Gdk.DragAction.ASK;
+        }
         mark_drop (action != 0 ? index : -1);
         return action;
     }
@@ -402,10 +428,12 @@ public class Breadcrumbs : Gtk.Widget {
         mark_drop (-1);
     }
 
-    internal bool on_drop (Value value, double x, double y) {
+    internal bool on_drop (Value value, double x, double y,
+                           Gdk.DragAction offered = Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
+                           Gdk.ModifierType state = 0) {
         int index = crumb_at (x);
         mark_drop (-1);
-        return index >= 0 && dropped (index, value);
+        return index >= 0 && dropped (index, value, offered, x, y, state);
     }
 }
 

@@ -750,7 +750,7 @@ public class SourceList : Gtk.Box {
             entry.add_controller (key);
 
             var drag = new Gtk.DragSource () {
-                actions = Gdk.DragAction.MOVE,
+                actions = Gdk.DragAction.MOVE | Gdk.DragAction.ASK,
                 propagation_phase = Gtk.PropagationPhase.CAPTURE
             };
             drag.prepare.connect (on_drag_prepare);
@@ -1163,15 +1163,19 @@ public class SourceList : Gtk.Box {
 
     /**
      * Files were dropped onto an item whose {@link Marble.SourceList.Item.drop_target} is set. The application decides
-     * what to do with them and which of the offered actions to take.
+     * what to do with them and which of the offered actions to take; {@link Gdk.DragAction.ASK} alone means the user
+     * is to be asked. (x, y) is the pointer in this widget and state the keys held. Handlers may leave off the
+     * arguments they do not need.
      */
-    public signal void files_dropped (Item item, File[] files, Gdk.DragAction actions);
+    public signal void files_dropped (Item item, File[] files, Gdk.DragAction actions, double x, double y,
+                                      Gdk.ModifierType state);
 
     /**
      * Files were dropped below an item whose {@link Marble.SourceList.Item.insert_after} is set, to be added to
      * ''parent'' as its child number ''index'', e.g. as bookmarks.
      */
-    public signal void files_inserted (ExpandableItem parent, int index, File[] files);
+    public signal void files_inserted (ExpandableItem parent, int index, File[] files, Gdk.DragAction actions,
+                                       double x, double y, Gdk.ModifierType state);
 
     private bool _places_style = false;
 
@@ -1338,7 +1342,8 @@ public class SourceList : Gtk.Box {
         };
         append (scrolled_window);
 
-        var drop = new Gtk.DropTarget (Type.INVALID, Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK);
+        var drop = new Gtk.DropTarget (Type.INVALID, Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK
+                                                     | Gdk.DragAction.ASK);
         drop.set_gtypes ({ typeof (DraggedItem), typeof (Gdk.FileList) });
         drop.preload = true;
         drop.enter.connect (on_drag_motion);
@@ -1474,7 +1479,7 @@ public class SourceList : Gtk.Box {
     }
 
     /** What a drag over a row, at a height of it, would do; 0 for nothing */
-    private Gdk.DragAction drag_over (RowWidget? widget, double y, Item? dragged) {
+    private Gdk.DragAction drag_over (RowWidget? widget, double y, Item? dragged, Gdk.DragAction offered) {
         if (widget == null) {
             clear_drop ();
         } else if (widget != spot.gap_row || y < widget.get_height ()) {
@@ -1486,7 +1491,9 @@ public class SourceList : Gtk.Box {
             return 0;
         }
 
-        return dragged != null ? Gdk.DragAction.MOVE : Gdk.DragAction.COPY;
+        var action = dragged != null ? Gdk.DragAction.MOVE : Gdk.DragAction.COPY;
+        // A source that only lets the user be asked
+        return (action & offered) == 0 && (offered & Gdk.DragAction.ASK) != 0 ? Gdk.DragAction.ASK : action;
     }
 
     private Gdk.DragAction on_drag_motion (Gtk.DropTarget target, double x, double y) {
@@ -1507,21 +1514,28 @@ public class SourceList : Gtk.Box {
             dragged = ((DraggedItem) value.get_object ()).item;
         }
 
-        return drag_over (widget, point.y, dragged);
+        var drop = target.get_current_drop ();
+        return drag_over (widget, point.y, dragged,
+                          drop != null ? drop.actions : Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK);
     }
 
     private bool on_drop (Gtk.DropTarget target, Value value, double x, double y) {
         var drop = target.get_current_drop ();
-        return finish_drop (value, drop != null ? drop.actions : Gdk.DragAction.COPY);
+        Graphene.Point point = {};
+        list_view.compute_point (this, { (float) x, (float) y }, out point);
+        return finish_drop (value, drop != null ? drop.actions : Gdk.DragAction.COPY, point.x, point.y,
+                            target.get_current_event_state ());
     }
 
     // What a drag over an item's row, at a height of it, would do; for the tests, as a drag cannot be made there
-    internal Gdk.DragAction drag_at (Item item, double y, Item? dragged) {
+    internal Gdk.DragAction drag_at (Item item, double y, Item? dragged,
+                                     Gdk.DragAction offered = Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK) {
         flush ();
-        return drag_over (widgets[item], y, dragged);
+        return drag_over (widgets[item], y, dragged, offered);
     }
 
-    internal bool finish_drop (Value value, Gdk.DragAction actions) {
+    internal bool finish_drop (Value value, Gdk.DragAction actions, double x = 0, double y = 0,
+                               Gdk.ModifierType state = 0) {
         var into = spot.into;
         var parent = spot.parent;
         int index = spot.index;
@@ -1544,9 +1558,9 @@ public class SourceList : Gtk.Box {
         }
 
         if (into != null) {
-            files_dropped (into, files, actions);
+            files_dropped (into, files, actions, x, y, state);
         } else if (parent != null) {
-            files_inserted (parent, index, files);
+            files_inserted (parent, index, files, actions, x, y, state);
         } else {
             return false;
         }

@@ -259,7 +259,8 @@ private void test_states () {
     item.changed ();
     f.spin ();
     assert_false (cell.has_css_class ("file-hidden"));
-    assert_true (cell.has_css_class ("file-cut"));
+    assert_false (cell.has_css_class ("file-cut"));
+    assert_true (cell.has_css_class ("file-unavailable"));
 
     var plain = new Plain ();
     assert_null (plain.get_thumbnail (64, 1));
@@ -482,6 +483,53 @@ private void test_drag_and_drop () {
     assert_false (f.grid.get_cell (1).has_css_class ("drop-target"));
     assert_true (f.grid.on_drop ("x", folder.origin.x + 60, folder.origin.y + 40));
     assert_cmpstr (f.log, CompareOperator.EQ, "drop 1 x;");
+
+    // What the source offers, the pointer and the keys come with a drop; one that only asks is answered with asking
+    var seen = new GridDropSeen ();
+    f.grid.drop_hover.connect (seen.on_hover);
+    f.grid.dropped.connect (seen.on_dropped);
+    var x = folder.origin.x + 60;
+    var y = folder.origin.y + 40;
+    assert_true (f.grid.on_drop_motion (x, y, Gdk.DragAction.ASK, Gdk.ModifierType.ALT_MASK) == Gdk.DragAction.ASK);
+    f.grid.on_drop ("x", x, y, Gdk.DragAction.ASK, Gdk.ModifierType.ALT_MASK);
+    var expected = "%u %d,%d %u".printf ((uint) Gdk.DragAction.ASK, (int) x, (int) y, (uint) Gdk.ModifierType.ALT_MASK);
+    assert_cmpstr (seen.hover, CompareOperator.EQ, expected);
+    assert_cmpstr (seen.drop, CompareOperator.EQ, expected);
+
+    // With something to drag, the right button's menu waits for it to come up without a drag
+    f.log = "";
+    var menus = new GridDropSeen ();
+    f.grid.context_menu_requested.connect (menus.on_menu);
+    f.grid.press (3, 1, x, y, 0);
+    assert_cmpint (menus.menus, CompareOperator.EQ, 0);
+    f.grid.release (3, x, y);
+    assert_cmpint (menus.menus, CompareOperator.EQ, 1);
+    f.grid.press (3, 1, x, y, 0);
+    assert_nonnull (f.grid.on_drag_prepare (source, x, y));
+    f.grid.release (3, x, y);
+    assert_cmpint (menus.menus, CompareOperator.EQ, 1);
+}
+
+private class GridDropSeen : Object {
+    public string hover = "";
+    public string drop = "";
+    public int menus = 0;
+
+    public void on_menu () {
+        menus++;
+    }
+
+    public Gdk.DragAction on_hover (Marble.FileItem? item, Gdk.DragAction offered, double x, double y,
+                                    Gdk.ModifierType state) {
+        hover = "%u %d,%d %u".printf ((uint) offered, (int) x, (int) y, (uint) state);
+        return Gdk.DragAction.COPY;
+    }
+
+    public bool on_dropped (Marble.FileItem? item, Value value, Gdk.DragAction offered, double x, double y,
+                            Gdk.ModifierType state) {
+        drop = "%u %d,%d %u".printf ((uint) offered, (int) x, (int) y, (uint) state);
+        return true;
+    }
 }
 
 private void on_renamed (Marble.FileItem item, string name) {

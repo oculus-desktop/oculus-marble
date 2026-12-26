@@ -43,6 +43,13 @@ internal class FileColumn : FileRows {
         scrolled.hscrollbar_policy = Gtk.PolicyType.NEVER;
     }
 
+    // The handler that says what is dragged is the whole view's
+    internal override bool drags () {
+        var view = get_ancestor (typeof (FileColumns));
+        return view != null && Signal.has_handler_pending (view, Signal.lookup ("drag-requested", typeof (FileView)),
+                                                          0, false);
+    }
+
     internal override int levels () {
         return 4;
     }
@@ -158,6 +165,7 @@ public class FileColumns : Gtk.Widget, FileView {
 
     private FileChildrenFunc children;
     private Gtk.Sorter order;
+    private FolderOrder folder_order = new FolderOrder ();
     private FilePreviewFunc? preview;
     private Type[] drop_types = {};
     internal GenericArray<FileColumn> columns = new GenericArray<FileColumn> ();
@@ -174,6 +182,12 @@ public class FileColumns : Gtk.Widget, FileView {
     private int drag_width = 0;
     private uint follow_tick = 0;
     private int follow_frames = 0;
+
+    /** Whether folders come before files; otherwise all sort by name together */
+    public bool folders_first {
+        get { return folder_order.first; }
+        set { folder_order.first = value; }
+    }
 
     private int _zoom_level = 2;
     public int zoom_level {
@@ -233,7 +247,7 @@ public class FileColumns : Gtk.Widget, FileView {
         Object ();
         this.children = (owned) children;
         var sorter = new Gtk.MultiSorter ();
-        sorter.append (FileList.folders_first ());
+        sorter.append (folder_order.make ());
         sorter.append (name_sorter ?? FileList.by_name ());
         order = sorter;
         push (null, root);
@@ -639,12 +653,18 @@ public class FileColumns : Gtk.Widget, FileView {
         return drag_requested ();
     }
 
-    private Gdk.DragAction on_drop_hover (FileView column, FileItem? item) {
-        return drop_hover (item);
+    private Gdk.DragAction on_drop_hover (FileView column, FileItem? item, Gdk.DragAction offered, double x, double y,
+                                          Gdk.ModifierType state) {
+        Graphene.Point point = {};
+        column.compute_point (this, { (float) x, (float) y }, out point);
+        return drop_hover (item, offered, point.x, point.y, state);
     }
 
-    private bool on_dropped (FileView column, FileItem? item, Value value) {
-        return dropped (item, value);
+    private bool on_dropped (FileView column, FileItem? item, Value value, Gdk.DragAction offered, double x, double y,
+                             Gdk.ModifierType state) {
+        Graphene.Point point = {};
+        column.compute_point (this, { (float) x, (float) y }, out point);
+        return dropped (item, value, offered, point.x, point.y, state);
     }
 
     // The surface every view has, which is the focused column's

@@ -554,6 +554,200 @@ private void test_list_rubberband () {
     l.list.update_band (1, 1);
 }
 
+private const Gdk.DragAction EVERY = Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK;
+
+private class DropSeen : Object {
+    public string hover = "";
+    public string drop = "";
+
+    public Gdk.DragAction on_hover (Marble.FileItem? item, Gdk.DragAction offered, double x, double y,
+                                    Gdk.ModifierType state) {
+        hover = "%u %d,%d %u".printf ((uint) offered, (int) x, (int) y, (uint) state);
+        return Gdk.DragAction.COPY;
+    }
+
+    public bool on_dropped (Marble.FileItem? item, Value value, Gdk.DragAction offered, double x, double y,
+                            Gdk.ModifierType state) {
+        drop = "%u %d,%d %u".printf ((uint) offered, (int) x, (int) y, (uint) state);
+        return true;
+    }
+}
+
+private bool takes_ask (Gtk.Widget widget) {
+    var controllers = widget.observe_controllers ();
+    bool source = false, target = false;
+    for (uint i = 0; i < controllers.get_n_items (); i++) {
+        var item = controllers.get_item (i);
+        if (item is Gtk.DragSource) {
+            var drag = (Gtk.DragSource) item;
+            source = (drag.actions & Gdk.DragAction.ASK) != 0 && drag.button == 0;
+        } else if (item is Gtk.DropTarget) {
+            target = (((Gtk.DropTarget) item).actions & Gdk.DragAction.ASK) != 0;
+        }
+    }
+    return source && target;
+}
+
+private void test_list_ask_and_drop_point () {
+    var seen = new DropSeen ();
+    // The fixture's own handlers answer first; the last answer counts for a hover
+    l.list.drop_hover.connect (seen.on_hover);
+    l.list.set_drop_types ({ typeof (string) });
+    assert_true (takes_ask (l.list));
+
+    var action = l.list.on_drop_motion (500, 40, EVERY, Gdk.ModifierType.SHIFT_MASK);
+    assert_true (action == Gdk.DragAction.COPY);
+    assert_cmpstr (seen.hover, CompareOperator.EQ, "7 500,40 %u".printf ((uint) Gdk.ModifierType.SHIFT_MASK));
+    // A source that only asks is answered with asking
+    action = l.list.on_drop_motion (500, 40, Gdk.DragAction.ASK, 0);
+    assert_true (action == Gdk.DragAction.ASK);
+    assert_cmpstr (seen.hover, CompareOperator.EQ, "%u 500,40 0".printf ((uint) Gdk.DragAction.ASK));
+    l.list.on_drop_leave ();
+
+    assert_true (Marble.source_actions (Gdk.BUTTON_SECONDARY) == Gdk.DragAction.ASK);
+    assert_true (Marble.source_actions (Gdk.BUTTON_PRIMARY) == (EVERY | Gdk.DragAction.ASK));
+}
+
+private void test_list_drop_arguments () {
+    var seen = new DropSeen ();
+    var list = new Marble.FileList (new ListStore (typeof (Marble.FileItem)), no_folders);
+    list.drop_hover.connect (seen.on_hover);
+    list.dropped.connect (seen.on_dropped);
+    assert_true (list.on_drop ("x", 11, 12, Gdk.DragAction.ASK, Gdk.ModifierType.ALT_MASK));
+    assert_cmpstr (seen.drop, CompareOperator.EQ,
+                   "%u 11,12 %u".printf ((uint) Gdk.DragAction.ASK, (uint) Gdk.ModifierType.ALT_MASK));
+}
+
+private GLib.ListModel? no_folders (Marble.FileItem item) {
+    return null;
+}
+
+/** How much the pixels of a rectangle of a view differ from its top left one, all told */
+private double ink (Gtk.Widget widget, int x, int y, int width, int height) {
+    var snapshot = new Gtk.Snapshot ();
+    new Gtk.WidgetPaintable (widget).snapshot (snapshot, widget.get_width (), widget.get_height ());
+    var area = Graphene.Rect ();
+    area.init (x, y, width, height);
+    var texture = widget.get_native ().get_renderer ().render_texture (snapshot.free_to_node (), area);
+    var pixels = new uint8[width * height * 4];
+    texture.download (pixels, width * 4);
+    double sum = 0;
+    for (int i = 0; i < pixels.length; i++) {
+        sum += Math.fabs ((double) pixels[i] - pixels[i % 4]);
+    }
+    return sum;
+}
+
+private void test_list_states_look_apart () {
+    spin ();
+    // Row 2 is a file: what its icon and its name put on the background, as it is, cut and unavailable
+    var item = (Item) l.store.get_item (2);
+    var top = l.list.header_height () + l.list.row_height () * 2;
+    double[] icon = {};
+    double[] name = {};
+    foreach (var state in new Marble.FileItemState[] {
+                 Marble.FileItemState.NONE, Marble.FileItemState.CUT, Marble.FileItemState.UNAVAILABLE }) {
+        item.state = state;
+        item.changed ();
+        spin ();
+        icon += ink (l.list, 20, top, 32, l.list.row_height ());
+        name += ink (l.list, 68, top, 80, l.list.row_height ());
+    }
+    assert_cmpfloat (icon[1], CompareOperator.LT, icon[0] * 0.7);
+    assert_cmpfloat (icon[2], CompareOperator.LT, icon[1] * 0.85);
+    assert_cmpfloat (name[1], CompareOperator.EQ, name[0]);
+    assert_cmpfloat (name[2], CompareOperator.LT, name[0] * 0.75);
+}
+
+private class Expansions : Object {
+    public string log = "";
+
+    public void on_changed (Marble.FileItem item, bool expanded) {
+        log += "%s%s;".printf (expanded ? "+" : "-", item.get_display_name ());
+    }
+
+    public string take () {
+        var taken = log;
+        log = "";
+        return taken;
+    }
+}
+
+private void test_list_expanded_changed () {
+    var seen = new Expansions ();
+    l.list.expanded_changed.connect (seen.on_changed);
+    var travel = (Item) l.store.get_item (0);
+    var tickets = (Item) travel.items.get_item (0);
+    var empty = (Item) l.store.get_item (1);
+    l.list.set_expanded (travel, true);
+    l.list.set_expanded (travel, true);
+    assert_cmpstr (seen.take (), CompareOperator.EQ, "+folder a;");
+    l.list.set_expanded (tickets, true);
+    l.list.set_expanded (empty, true);
+    assert_cmpstr (seen.take (), CompareOperator.EQ, "+tickets;+folder b;");
+    // What was open inside goes with its parent
+    l.list.set_expanded (travel, false);
+    var closed = seen.take ();
+    assert_true ("-folder a;" in closed && "-tickets;" in closed && !("folder b" in closed));
+    // A file added to an open folder says nothing
+    empty.items.append (new Item ("new"));
+    assert_cmpstr (seen.take (), CompareOperator.EQ, "");
+    l.store.remove (1);
+    assert_cmpstr (seen.take (), CompareOperator.EQ, "-folder b;");
+}
+
+private void test_list_folders_first () {
+    spin ();
+    l.store.append (new Item ("aardvark"));
+    assert_true (l.list.folders_first);
+    assert_cmpstr (l.list.item_at (0).get_display_name (), CompareOperator.EQ, "folder a");
+    l.list.folders_first = false;
+    l.list.folders_first = false;
+    assert_cmpstr (l.list.item_at (0).get_display_name (), CompareOperator.EQ, "aardvark");
+    l.list.folders_first = true;
+    assert_cmpstr (l.list.item_at (0).get_display_name (), CompareOperator.EQ, "folder a");
+}
+
+private void test_columns_folders_first_and_drop_point () {
+    c.store.append (new Item ("aardvark"));
+    c.click (0, 0, 60);
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 2);
+    c.columns.folders_first = false;
+    assert_false (c.columns.folders_first);
+    assert_cmpstr (c.columns.columns[0].item_at (0).get_display_name (), CompareOperator.EQ, "aardvark");
+    // A column opened later sorts the same way
+    assert_cmpstr (c.columns.columns[1].item_at (0).get_display_name (), CompareOperator.EQ, "packing");
+
+    var seen = new DropSeen ();
+    c.columns.drop_hover.connect (seen.on_hover);
+    c.columns.dropped.connect (seen.on_dropped);
+    c.columns.set_drop_types ({ typeof (string) });
+    var column = c.columns.columns[1];
+    assert_true (takes_ask (column));
+    column.on_drop_motion (60, 19, EVERY, Gdk.ModifierType.CONTROL_MASK);
+    var expected = "7 %d,19 %u".printf (277 + 60, (uint) Gdk.ModifierType.CONTROL_MASK);
+    assert_cmpstr (seen.hover, CompareOperator.EQ, expected);
+    assert_true (column.on_drop ("x", 60, 19, EVERY, Gdk.ModifierType.CONTROL_MASK));
+    assert_cmpstr (seen.drop, CompareOperator.EQ, expected);
+}
+
+private void test_list_right_drag () {
+    spin ();
+    var y = l.list.header_height () + l.list.row_height () * 2 + 19;
+    // The fixture can drag, so the menu waits for the button to come up without a drag
+    l.log = "";
+    l.list.press (3, 1, 40, y, 0);
+    assert_cmpstr (l.log, CompareOperator.EQ, "");
+    l.list.release (3, 40, y);
+    assert_true (l.log.has_prefix ("menu "));
+    // And a drag takes its place
+    l.log = "";
+    l.list.press (3, 1, 40, y, 0);
+    assert_nonnull (l.list.on_drag_prepare (new Gtk.DragSource (), 40, y));
+    l.list.release (3, 40, y);
+    assert_cmpstr (l.log, CompareOperator.EQ, "");
+}
+
 private void test_list_drag_and_drop () {
     var source = new Gtk.DragSource ();
     assert_null (l.list.on_drag_prepare (source, 500, 40));
@@ -994,7 +1188,13 @@ public int main (string[] args) {
     add_list ("keys", (TestFixtureFunc) test_list_keys);
     add_list ("sorting", (TestFixtureFunc) test_list_sorting);
     add_list ("rubberband", (TestFixtureFunc) test_list_rubberband);
+    Test.add_func ("/list/drop-arguments", test_list_drop_arguments);
     add_list ("drag-and-drop", (TestFixtureFunc) test_list_drag_and_drop);
+    add_list ("ask-and-drop-point", (TestFixtureFunc) test_list_ask_and_drop_point);
+    add_list ("states-look-apart", (TestFixtureFunc) test_list_states_look_apart);
+    add_list ("expanded-changed", (TestFixtureFunc) test_list_expanded_changed);
+    add_list ("folders-first", (TestFixtureFunc) test_list_folders_first);
+    add_list ("right-drag", (TestFixtureFunc) test_list_right_drag);
     add_list ("rename", (TestFixtureFunc) test_list_rename);
     add_list ("rtl-and-states", (TestFixtureFunc) test_list_rtl_and_states);
     add_list ("disposal", (TestFixtureFunc) test_list_disposal);
@@ -1002,6 +1202,8 @@ public int main (string[] args) {
     add_columns ("opening", (TestFixtureFunc) test_columns_opening);
     add_columns ("keys", (TestFixtureFunc) test_columns_keys);
     add_columns ("pane-and-separators", (TestFixtureFunc) test_columns_pane_and_separators);
+    add_columns ("folders-first-and-drop-point",
+                 (TestFixtureFunc) test_columns_folders_first_and_drop_point);
     add_columns ("surface", (TestFixtureFunc) test_columns_surface);
     add_columns ("disposal", (TestFixtureFunc) test_columns_disposal);
     Test.add_func ("/editable-label/stem", test_stem);

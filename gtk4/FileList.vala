@@ -178,6 +178,37 @@ private class ListColumn : GLib.Object {
     }
 }
 
+/** Puts folders before files while asked to */
+private class FolderOrder {
+    private bool _first = true;
+    // Weak: the sorter holds this, for its comparison
+    private weak Gtk.Sorter? sorter;
+
+    /** The sorter, for the caller to keep; made once */
+    public Gtk.Sorter make () {
+        var made = new Gtk.CustomSorter (compare);
+        sorter = made;
+        return made;
+    }
+
+    public bool first {
+        get { return _first; }
+        set {
+            if (_first != value) {
+                _first = value;
+                if (sorter != null) {
+                    sorter.changed (Gtk.SorterChange.DIFFERENT);
+                }
+            }
+        }
+    }
+
+    private int compare (void* a, void* b) {
+        return _first ? (int) (FileItemState.FOLDER in ((FileItem) b).get_state ())
+                        - (int) (FileItemState.FOLDER in ((FileItem) a).get_state ()) : 0;
+    }
+}
+
 /**
  * The list view of a folder: rows with a name column, in which folders expand in place, and columns of text that the
  * application adds. Clicking a column's title sorts by it; folders stay before files. The application supplies the
@@ -192,6 +223,18 @@ public class FileList : FileRows {
     private Gtk.ColumnView view;
     private Gtk.ColumnViewColumn name_column;
     private Gtk.MultiSorter order = new Gtk.MultiSorter ();
+    private FolderOrder folder_order = new FolderOrder ();
+    /** The folders whose rows are expanded */
+    private HashTable<Gtk.TreeListRow, FileItem> expanded = new HashTable<Gtk.TreeListRow, FileItem> (null, null);
+
+    /** A folder's row was expanded, or collapsed: by the user, the application, or by going away */
+    public signal void expanded_changed (FileItem item, bool expanded);
+
+    /** Whether folders come before files; otherwise all sort by the sorted column together */
+    public bool folders_first {
+        get { return folder_order.first; }
+        set { folder_order.first = value; }
+    }
     private GenericArray<ListColumn> columns = new GenericArray<ListColumn> ();
     private HashTable<Gtk.TreeListRow, Gtk.ListItem> rows = new HashTable<Gtk.TreeListRow, Gtk.ListItem> (null, null);
     private bool setting_width = false;
@@ -225,7 +268,7 @@ public class FileList : FileRows {
         view.append_column (name_column);
         name_column.notify["fixed-width"].connect (on_name_width);
 
-        order.append (folders_first ());
+        order.append (folder_order.make ());
         order.append (view.sorter);
         var sorted = new Gtk.SortListModel (tree, new Gtk.TreeListRowSorter (order));
         var selection = new Gtk.MultiSelection (sorted);
@@ -236,6 +279,7 @@ public class FileList : FileRows {
         init_view (view);
         spread_titles (view.get_first_child ());
         tree.items_changed.connect (on_tree_changed);
+        tree.items_changed.connect (on_rows_changed);
         on_tree_changed (0, 0, tree.get_n_items ());
     }
 
@@ -295,13 +339,6 @@ public class FileList : FileRows {
         });
     }
 
-    internal static Gtk.Sorter folders_first () {
-        return new Gtk.CustomSorter ((a, b) => {
-            return (int) (FileItemState.FOLDER in ((FileItem) b).get_state ())
-                   - (int) (FileItemState.FOLDER in ((FileItem) a).get_state ());
-        });
-    }
-
     /**
      * Adds a column of text after the ones there are. It is as wide as its widest text, the last one with more room.
      * A sorter compares two {@link Marble.FileItem}s; its ascending order is the one a first click gives.
@@ -348,6 +385,33 @@ public class FileList : FileRows {
         var position = position_of (item);
         if (position != uint.MAX) {
             row_at (position).expanded = expanded;
+        }
+    }
+
+    // A folder's rows come and go right after its own, an empty one's blank row too
+    private void on_rows_changed (uint position, uint removed, uint added) {
+        if (position > 0) {
+            var row = tree.get_row (position - 1);
+            if (row.expanded && !expanded.contains (row)) {
+                var item = (FileItem) row.item;
+                expanded[row] = item;
+                expanded_changed (item, true);
+            }
+        }
+        if (removed == 0) {
+            return;
+        }
+        Gtk.TreeListRow[] gone = {};
+        expanded.foreach ((row, item) => {
+            // A row that has left the tree has no item
+            if (row.item == null || !row.expanded) {
+                gone += row;
+            }
+        });
+        foreach (var row in gone) {
+            var item = expanded[row];
+            expanded.remove (row);
+            expanded_changed (item, false);
         }
     }
 

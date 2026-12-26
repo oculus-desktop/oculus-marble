@@ -89,6 +89,15 @@ private class Fixture {
     }
 }
 
+private class DropDetails : Object {
+    public string seen = "";
+
+    public void on_dropped (Marble.SourceList.Item item, File[] files, Gdk.DragAction actions, double x, double y,
+                            Gdk.ModifierType state) {
+        seen = "%u %d,%d %u".printf ((uint) actions, (int) x, (int) y, (uint) state);
+    }
+}
+
 private void wait (uint milliseconds = 150) {
     var loop = new MainLoop ();
     Timeout.add (milliseconds, () => {
@@ -320,6 +329,13 @@ private void test_files () {
     assert_cmpint (f.list.drag_at (f.disk, 4, null), CompareOperator.EQ, 0);
     assert_false (f.list.finish_drop (file_list (), Gdk.DragAction.COPY));
     assert_cmpstr (f.log, CompareOperator.EQ, "into Documents 1;insert Bookmarks 2 1;");
+    // A source that only asks is answered with asking; where the drop was comes with it
+    var details = new DropDetails ();
+    f.list.files_dropped.connect (details.on_dropped);
+    assert_cmpint (f.list.drag_at (f.documents, 4, null, Gdk.DragAction.ASK), CompareOperator.EQ, Gdk.DragAction.ASK);
+    assert_true (f.list.finish_drop (file_list (), Gdk.DragAction.ASK, 7, 9, Gdk.ModifierType.ALT_MASK));
+    assert_cmpstr (details.seen, CompareOperator.EQ,
+                   "%u 7,9 %u".printf ((uint) Gdk.DragAction.ASK, (uint) Gdk.ModifierType.ALT_MASK));
 }
 
 private void test_drop_target () {
