@@ -285,6 +285,56 @@ private void test_widths (Fixture* unused) {
     }
 }
 
+/** The reference header: its buttons take 132 at the start and 228 at the end */
+private void test_header_widths (Fixture* unused) {
+    int x, width;
+    // An empty field, centred in the window
+    int[] windows = { 888, 1024, 1280, 1600, 1920, 2560 };
+    int[] widths = { 432, 557, 748, 845, 859, 860 };
+    for (int i = 0; i < windows.length; i++) {
+        Marble.NavigationBar.place (windows[i], 132, windows[i] - 360, 432, out x, out width);
+        assert_cmpint (width, CompareOperator.EQ, widths[i]);
+        assert_cmpint ((2 * (132 + x) + width - windows[i]).abs (), CompareOperator.LE, 1);
+    }
+    // A long address grows toward the start; at 688 either fills the room
+    int[] long_windows = { 688, 1024, 1280 };
+    int[] long_widths = { 328, 642, 790 };
+    for (int i = 0; i < long_windows.length; i++) {
+        Marble.NavigationBar.place (long_windows[i], 132, long_windows[i] - 360, 2000, out x, out width);
+        assert_cmpint (width, CompareOperator.EQ, long_widths[i]);
+    }
+    Marble.NavigationBar.place (1024, 132, 664, 2000, out x, out width);
+    assert_cmpint (132 + x, CompareOperator.EQ, 143);
+    Marble.NavigationBar.place (688, 132, 328, 432, out x, out width);
+    assert_cmpint (width, CompareOperator.EQ, 328);
+}
+
+/** In a header bar of 1024 */
+private void test_header_bar (Fixture* unused) {
+    var bar = new Marble.NavigationBar ();
+    var start = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { width_request = 90 };
+    var end = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { width_request = 190 };
+    var header = new Gtk.HeaderBar () { title_widget = bar, show_title_buttons = false };
+    header.pack_start (start);
+    header.pack_end (end);
+    var window = new Gtk.Window () { titlebar = header };
+    window.set_default_size (1024, 200);
+    window.present ();
+    spin ();
+    var parts = child (bar, 0);
+    var rect = bounds (parts, header);
+    assert_cmpint (((int) (2 * rect.origin.x + rect.size.width) - header.get_width ()).abs (), CompareOperator.LE, 1);
+    int short_width = (int) rect.size.width;
+
+    bar.content = new Gtk.Label (string.nfill (400, 'x')) { ellipsize = Pango.EllipsizeMode.END };
+    spin ();
+    rect = bounds (parts, header);
+    assert_cmpint ((int) rect.size.width, CompareOperator.GT, short_width);
+    // Off the centre, toward the start
+    assert_cmpint ((int) (2 * rect.origin.x + rect.size.width), CompareOperator.LT, header.get_width () - 20);
+    window.destroy ();
+}
+
 private void test_bar_night (Fixture* unused) {
     var f = new Fixture ();
     Adw.StyleManager.get_default ().color_scheme = Adw.ColorScheme.FORCE_DARK;
@@ -610,6 +660,8 @@ public int main (string[] args) {
     add ("crumbs-input", (TestFixtureFunc) test_crumb_input);
     add ("crumbs-animation", (TestFixtureFunc) test_crumb_animation);
     add ("bar-widths", (TestFixtureFunc) test_widths);
+    add ("header-widths", (TestFixtureFunc) test_header_widths);
+    add ("header-bar", (TestFixtureFunc) test_header_bar);
     add ("bar-night", (TestFixtureFunc) test_bar_night);
     add ("bar-rest", (TestFixtureFunc) test_bar_rest);
     add ("bar-look", (TestFixtureFunc) test_bar_look);

@@ -18,6 +18,11 @@ public class NavigationBar : Gtk.Widget {
     public const int MAXIMUM_WIDTH = 860;
     /** The room in which the bar reaches its maximum */
     private const int FULL_ROOM = TIGHTENING_WIDTH + 3 * (MAXIMUM_WIDTH - TIGHTENING_WIDTH);
+    /** The width a field with little in it asks for */
+    private const int FIELD_WIDTH = 432;
+    /** What is kept free beside a bar off the header's centre: in the centre, and filling the room between the buttons */
+    private const int CENTRE_SPACING = 11;
+    private const int FILL_SPACING = 12;
     /** The loading overlay: a pill this far in from the bar's ends, its trough as far in again */
     private const int OSD_INSET = 6;
     private const int OSD_HEIGHT = 21;
@@ -163,6 +168,8 @@ public class NavigationBar : Gtk.Widget {
     private bool modified = false;
     private int bar_x = 0;
     private int bar_width = 0;
+    /** The width the content asks for, kept while editing */
+    private int needed = FIELD_WIDTH;
     private uint fit_idle = 0;
     private WeakRef previous_focus;
     private Gtk.Root? watched_root = null;
@@ -475,6 +482,41 @@ public class NavigationBar : Gtk.Widget {
         return (int) (TIGHTENING_WIDTH + (MAXIMUM_WIDTH - TIGHTENING_WIDTH) * (1 - rest * rest * rest));
     }
 
+    /**
+     * The bar in a header of the given width, in an allocation from start that is off the header's centre. What needs
+     * no more than the room about the centre is centred in the header; what needs more grows into the allocation.
+     */
+    internal static void place (int header, int start, int room, int needed, out int x, out int width) {
+        int about = 2 * int.min (header / 2 - start, start + room - header / 2);
+        int centred = int.max (0, width_for (int.max (0, about - CENTRE_SPACING)));
+        int filled = room <= TIGHTENING_WIDTH ? room
+                                              : width_for (int.max (TIGHTENING_WIDTH, room - FILL_SPACING));
+        if (int.max (needed, centred) < filled || centred >= needed) {
+            width = int.max (needed, centred);
+            x = ((header - width) / 2 - start).clamp (0, int.max (0, room - width));
+        } else {
+            width = filled;
+            x = (room - width) / 2;
+        }
+    }
+
+    // Only a header bar has a centre to keep to; elsewhere the bar is centred in its allocation
+    private void arrange (int room, out int x, out int width) {
+        var header = get_ancestor (typeof (Gtk.HeaderBar));
+        Graphene.Point origin = { 0, 0 };
+        if (header != null && compute_point (header, { 0, 0 }, out origin)) {
+            int total = header.get_width ();
+            int start = (int) Math.round (origin.x);
+            // Off the centre by more than a rounding
+            if ((total - room - 2 * start).abs () > 1) {
+                place (total, start, room, needed, out x, out width);
+                return;
+            }
+        }
+        width = width_for (room);
+        x = (room - width) / 2;
+    }
+
     /** Starts editing text, or {@link address}, with all of it selected or the caret at its end */
     public void start_editing (string? initial = null, bool select = true) {
         begin (false, initial ?? address, select);
@@ -766,8 +808,17 @@ public class NavigationBar : Gtk.Widget {
         int minimum;
         bar.measure (Gtk.Orientation.HORIZONTAL, -1, out minimum, null, null, null);
         int previous = bar_width;
-        bar_width = int.max (minimum, width_for (width));
-        bar_x = (width - bar_width) / 2;
+        if (!editing) {
+            int natural = 0;
+            if (content != null) {
+                content.measure (Gtk.Orientation.HORIZONTAL, -1, null, out natural, null, null);
+            }
+            int button;
+            left_button.measure (Gtk.Orientation.HORIZONTAL, -1, null, out button, null, null);
+            needed = int.max (FIELD_WIDTH, natural + 2 * button);
+        }
+        arrange (width, out bar_x, out bar_width);
+        bar_width = int.max (minimum, bar_width);
         bar.allocate_size ({ bar_x, 0, bar_width, height }, -1);
 
         if (osd.visible) {

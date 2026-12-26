@@ -92,6 +92,11 @@ private class Example : Gtk.Application {
         }
         window.present ();
         if (shot != null) {
+            if (state == "window") {
+                var width = Environment.get_variable ("WIDTH");
+                // Less the window's own border, for a header as wide as the reference's
+                window.set_default_size ((width == null ? 1024 : int.parse (width)) - 2, 600);
+            }
             Timeout.add (600, save);
         }
     }
@@ -170,8 +175,8 @@ private class Example : Gtk.Application {
         """.printf (dark ? "#333333" : "#fafafa", dark ? "#282828" : "#d0d0d0", dark ? "#ffffff" : "#333333"));
         var header = new Gtk.HeaderBar () { title_widget = bar, decoration_layout = ":minimize,maximize,close" };
         // The room the reference leaves between the bar and the buttons
-        bar.margin_start = 31;
-        bar.margin_end = 30;
+        bar.margin_start = 27;
+        bar.margin_end = 27;
         var back = button ("go-previous-symbolic");
         var forward = button ("go-next-symbolic");
         back.sensitive = forward.sensitive = false;
@@ -247,6 +252,14 @@ private class Example : Gtk.Application {
     private bool save () {
         var parts = bar.get_first_child ();
         switch (state) {
+            case "window":
+                Graphene.Rect at;
+                parts.compute_bounds (window.titlebar, out at);
+                Graphene.Rect alloc;
+                bar.compute_bounds (window.titlebar, out alloc);
+                print ("window %d bar %g..%g (%g) room %g..%g\n", window.titlebar.get_width (), at.origin.x,
+                       at.origin.x + at.size.width, at.size.width, alloc.origin.x, alloc.origin.x + alloc.size.width);
+                return write ();
             case "focused":
             case "empty-focused":
                 bar.start_editing ();
@@ -299,7 +312,10 @@ private class Example : Gtk.Application {
             new Gtk.WidgetPaintable (bar.suggestions).snapshot (snapshot, bar.suggestions.get_width (),
                                                                bar.suggestions.get_height ());
         }
-        var texture = window.get_renderer ().render_texture (snapshot.to_node (), { { 0, 0 }, { width, height } });
+        // A window's header is a pixel wider than its content on each side
+        var header = canvas == window ? 1 : 0;
+        var texture = window.get_renderer ().render_texture (snapshot.to_node (),
+                                                             { { -header, 0 }, { width + 2 * header, height } });
         texture.save_to_png (shot);
         quit ();
         return Source.REMOVE;
