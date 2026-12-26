@@ -61,7 +61,7 @@ internal class FileColumn : FileRows {
 
     private void on_setup (Object object) {
         var list_item = (Gtk.ListItem) object;
-        list_item.child = new_cell (1, 52, 46);
+        list_item.child = new_cell (6, 46, 46);
         list_item.selectable = false;
         list_item.activatable = false;
     }
@@ -196,9 +196,12 @@ public class FileColumns : Gtk.Widget, FileView {
         }
         filecolumns { background-color: var(--bg-level-2, @theme_bg_color); }
         filecolumns viewport { background: none; }
-        filecolumns separator { min-width: 1px; margin: 0; padding: 0; }
+        filecolumns separator {
+            min-width: 1px; margin: 0; padding: 0;
+            background: color-mix(in srgb, var(--fg-color, @text_color) 35%, var(--bg-level-1, @base_color));
+        }
         filecolumns label.empty {
-            background-color: var(--bg-level-1, @base_color); font-size: 14pt;
+            background-color: var(--bg-level-1, @base_color); font-size: 16pt; font-weight: 300;
         }
     """;
 

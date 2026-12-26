@@ -54,4 +54,16 @@ if get_option('granite').contains('9')
     )
     test('file-rows-9', file_rows_test, timeout: 180)
     test('file-rows-granite-9', file_rows_test, env: {'MARBLE_TEST_GRANITE': '1'}, timeout: 180)
+
+    # How long the list and column views take with 50,000 items: meson test --benchmark, on a display
+    file_rows_bench = executable(
+        'file-rows-bench',
+        files('tests/FileRowsBench.vala', 'gtk4/FileView.vala', 'gtk4/EditableLabel.vala', 'gtk4/FileItem.vala',
+              'gtk4/FileCell.vala', 'gtk4/FileGrid.vala', 'gtk4/FileRows.vala', 'gtk4/FileList.vala',
+              'gtk4/FileColumns.vala'),
+        dependencies: [dependency('gtk4', version: '>= 4.14'), dependency('granite-9'),
+                       dependency('libadwaita-1', version: '>= 1.4'),
+                       meson.get_compiler('c').find_library('m', required: false)],
+    )
+    benchmark('file-rows-50k', file_rows_bench, timeout: 300)
 endif

@@ -85,6 +85,11 @@ private class Entry : GLib.Object, Marble.FileItem {
         return modified.format ("%b %-e %Y");
     }
 
+    public static int by_name_hidden_last (Entry a, Entry b) {
+        var dots = (int) (Marble.FileItemState.HIDDEN in a.state) - (int) (Marble.FileItemState.HIDDEN in b.state);
+        return dots != 0 ? dots : by_name (a, b);
+    }
+
     public static int by_name (Entry a, Entry b) {
         return strcmp (a.name.collate_key_for_filename (), b.name.collate_key_for_filename ());
     }
@@ -180,7 +185,7 @@ private class Example : Gtk.Application {
     private Marble.FileView make_view () {
         if (view_name == "list") {
             var list = new Marble.FileList (store, children, new Gtk.CustomSorter ((a, b) => {
-                return Entry.by_name ((Entry) a, (Entry) b);
+                return Entry.by_name_hidden_last ((Entry) a, (Entry) b);
             }));
             list.add_column ("Size", (item) => ((Entry) item).size_text (), new Gtk.CustomSorter ((a, b) => {
                 var x = (Entry) a;
@@ -200,7 +205,7 @@ private class Example : Gtk.Application {
         }
         if (view_name == "columns") {
             var columns = new Marble.FileColumns (store, children, new Gtk.CustomSorter ((a, b) => {
-                return Entry.by_name ((Entry) a, (Entry) b);
+                return Entry.by_name_hidden_last ((Entry) a, (Entry) b);
             }));
             columns.empty_text = "This Folder does not contain any files";
             columns.set_preview (preview);

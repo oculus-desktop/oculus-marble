@@ -34,6 +34,8 @@ public class EditableLabel : Gtk.Widget {
         editablelabel entry {
             min-height: 0; min-width: 0; margin: 0; padding: 0 5px;
         }
+        /* Where the name was, not at the top of the field */
+        editablelabel entry > text { padding-top: 6px; }
         editablelabel.wrapped {
             border: 1px solid var(--border-color, @borders);
             background-color: var(--bg-level-1, @base_color);

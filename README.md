@@ -9,7 +9,10 @@ package per Granite major, and a toolkit-free part under all of them.
 | `widgets/` the Ask panel source, shared by both builds | | |
 | `gtk4/SourceList.vala` (`Marble.SourceList`): elementary's source list for app sidebars (Code, Mail) | `oculus-marble7`, `oculus-marble9` | built, tested |
 | `gtk4/SettingsView.vala` (`Marble.SettingsView`): settings pages with tabs and search (Oculus Web) | `oculus-marble7`, `oculus-marble9` | built, tested |
-| `gtk4/FileGrid.vala`, `FileCell.vala`, `FileItem.vala` (`Marble.FileGrid`): a file manager's icon view over an app's own model, no file-system code | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
+| `gtk4/FileGrid.vala`, `FileCell.vala`, `FileItem.vala`, `FileView.vala` (`Marble.FileGrid`): a file manager's icon view over an app's own model, no file-system code | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
+| `gtk4/FileList.vala`, `FileRows.vala` (`Marble.FileList`): the list view, with expandable folders and sortable columns | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
+| `gtk4/FileColumns.vala` (`Marble.FileColumns`): the column view, with a place for the app's preview of a file | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
+| `gtk4/EditableLabel.vala` (`Marble.EditableLabel`): renaming in place, one line or wrapped | `oculus-marble7`, `oculus-marble9` | built, tested |
 | `gtk4/` widgets for Granite 9 (GTK 4) | `oculus-marble9` | built, checked off-screen |
 | `gtk3/` widgets for Granite 6 (GTK 3: Files) | `oculus-marble6` | built, checked off-screen |
 | `gtk4/` widgets for Granite 7 (GTK 4: Terminal, Code) | `oculus-marble7` | built |
@@ -93,13 +96,19 @@ keeps the outer back button. `Marble.StackSwitcher.style ()` gives tabs inside a
 
 ## The icon view
 
-`Marble.FileGrid` takes a `Gtk.SelectionModel` of `Marble.FileItem`s (name, icon, thumbnail, emblems, state, colour tag; emit
-`changed`). It reports `activated`, `context_menu_requested`, `middle_clicked`, `characters_typed`, `drag_requested`,
-`drop_hover`, `dropped` and `rename_requested` (give the cell a text field with `FileCell.set_editor`), and offers
-`zoom_level` (0 to 5), `select`, `select_all`, `reveal`, `hit_test` and `start_rename`. Showing hidden files, sorting,
-menus and everything that touches files is the app's. Its geometry does not follow the theme: theme spacing is set to nothing, and only colours and control looks come from Granite. `-Dexamples=true` builds `tests/file-grid-example`;
-`tests/file-grid-shots.py` compares it pixel by pixel with a reference file manager (as a Granite 9 application; with `ELEMENTARY=1`, under the elementary stylesheet), and `meson test --benchmark` times it
-with 50,000 items.
+The three file views share `Marble.FileView`: items are `Marble.FileItem`s (name, icon, thumbnail, emblems, state, colour
+tag; emit `changed`), the signals `activated`, `context_menu_requested`, `middle_clicked`, `characters_typed`, `renamed`,
+`drag_requested`, `drop_hover` and `dropped` carry items, and `zoom_level`, `select_item`, `select_all`, `reveal_item`,
+`rename_selected` and `set_drop_types` work the same. `Marble.FileGrid` takes a `Gtk.SelectionModel` (zoom 0 to 5).
+`Marble.FileList` takes the folder's `GLib.ListModel` and a function giving a folder's children (zoom 0 to 4); add text
+columns with `add_column` (a text function and a sorter), and call `resort` after renames. `Marble.FileColumns` takes the
+same two (zoom 0 to 3), shows the app's widget for one selected file (`set_preview`), and leaves changing its root to the
+app (`set_root`, on `activated` for a folder). Showing hidden files, menus and everything that touches files is the app's.
+Geometry does not follow the theme: theme spacing is set to nothing, and only colours and control looks come from
+Granite. Give text functions and sorters that do not hold the view's owner, or drop the view's model when closing, as with
+any reference cycle. `-Dexamples=true` builds `tests/file-view-example`; `tests/file-view-shots.py` compares it pixel by
+pixel with a reference file manager (as a Granite 9 application; with `ELEMENTARY=1`, under the elementary stylesheet),
+and `meson test --benchmark` times the views.
 
 ## One source, two toolkits
 
