@@ -1139,7 +1139,7 @@ public class SourceList : Gtk.Box {
         }
         .source-list-places .places-footer { border-top: 1px solid #c5c5c5; background-color: #e8e8e8; }
         .source-list-places .places-footer button, .source-list-places .places-footer button label {
-            min-height: 29px; padding: 0; margin: 0; border-radius: 0; font-weight: normal; color: #333333;
+            min-height: 29px; padding: 0; margin: 0; border-radius: 0; font-weight: 500; color: #333333;
         }
         .source-list-places.dark-scheme, .source-list-places.dark-scheme listview { background-color: #313131; }
         .source-list-places.dark-scheme listview row:hover > .source-row:not(.category-row) {
@@ -1148,7 +1148,13 @@ public class SourceList : Gtk.Box {
         .source-list-places.dark-scheme listview row:selected > .source-row:not(.category-row),
         .source-list-places.dark-scheme listview row > .source-row.drop-into { background-color: #252525; }
         .source-list-places.dark-scheme .places-footer { border-top-color: #1c1c1c; background-color: #2b2b2b; }
-        .source-list-places.dark-scheme .places-footer button { color: #ffffff; }
+        .source-list-places.dark-scheme .places-footer button,
+        .source-list-places.dark-scheme .places-footer button label { color: #ffffff; }
+        .source-list-places levelbar.usage block { background-image: none; box-shadow: none; }
+        .source-list-places levelbar.usage block.filled { background-color: #6f6f6f; }
+        .source-list-places levelbar.usage block.empty { background-color: #cbcbcb; }
+        .source-list-places.dark-scheme levelbar.usage block.filled { background-color: #bdbdbd; }
+        .source-list-places.dark-scheme levelbar.usage block.empty { background-color: #5a5a5a; }
     """;
 
     private static bool stylesheet_added = false;

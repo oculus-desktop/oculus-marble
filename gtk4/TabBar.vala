@@ -22,6 +22,12 @@ private const string TAB_CSS = """
     }
     tabbar.marble-tabs .start-action button:active, tabbar.marble-tabs .end-action button:active,
     tabbar.marble-tabs .end-action button:checked { background: alpha(currentColor, 0.12); }
+    /* Nothing to reopen is still to be seen */
+    tabbar.marble-tabs .end-action button:disabled, tabbar.marble-tabs .end-action button:disabled image {
+        color: #979797; opacity: 1; filter: none; -gtk-icon-filter: none;
+    }
+    tabbar.marble-tabs.dark-scheme .end-action button:disabled,
+    tabbar.marble-tabs.dark-scheme .end-action button:disabled image { color: #999999; }
     tabbar.marble-tabs tabbox { min-height: 34px; padding: 0; margin: 0; background: none; }
     tabbar.marble-tabs tabbox > separator { min-width: 0; margin: 0; padding: 0; opacity: 0; }
     tabbar.marble-tabs tabbox > widget { padding: 0; margin: 0; }

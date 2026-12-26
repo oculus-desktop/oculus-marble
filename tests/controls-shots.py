@@ -35,7 +35,7 @@ STATES = {
     "tabs2": ("t2", "light", "--tabs=2 --active=1 --names=Documents,home", [("move", 349, 122)], "tabs"),
     "tab-hover": ("t2-hover-inactive", "light", "--tabs=2 --active=1 --names=Documents,home",
                   [("move", 440, 122)], "tabs"),
-    "tabs-dark": ("dark-tabs", "dark", "--tabs=2 --active=0 --names=Documents,home", [("move", 440, 122)], "tabs"),
+    "tabs-dark": ("dark-tabs", "dark", "--tabs=3 --active=2 --names=Documents,home,home", [("move", 440, 122)], "tabs"),
     "tabs-overflow": ("ov-mid", "light", "--tabs=8 --active=4 --names=home", [], "tabs"),
     "rtl": ("rtl", "light", "", [], "sidebar tabs"),
 }
