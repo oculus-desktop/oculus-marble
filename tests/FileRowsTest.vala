@@ -903,6 +903,10 @@ private void test_editable_label () {
         window.present ();
         field.committed.connect (on_commit);
         field.cancelled.connect (on_commit);
+        // The window has to have the keyboard before the field can keep a selection
+        for (int i = 0; i < 40 && !window.is_active; i++) {
+            spin (50);
+        }
         spin ();
         field.start (false);
         spin ();
