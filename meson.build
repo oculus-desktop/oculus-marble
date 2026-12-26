@@ -3,7 +3,7 @@ project(
     'vala', 'c',
     # Follows the Platform: releases are tagged 27.0-N
     version: '27.0',
-    license: 'LGPL-2.1-or-later',
+    license: 'LGPL-3.0-or-later',
     meson_version: '>= 1.1'
 )
 
