@@ -1,3 +1,20 @@
+# oculus-contrast-v1, served by Gala: light or dark text over a translucent header bar
+scanner = find_program(dependency('wayland-scanner', native: true).get_variable(pkgconfig: 'wayland_scanner'))
+contrast_protocol = [
+    custom_target(
+        'oculus-contrast-v1-client-protocol.h',
+        command: [scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
+        input: '../protocol/oculus-contrast-v1.xml',
+        output: 'oculus-contrast-v1-client-protocol.h',
+    ),
+    custom_target(
+        'oculus-contrast-v1-protocol.c',
+        command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
+        input: '../protocol/oculus-contrast-v1.xml',
+        output: 'oculus-contrast-v1-protocol.c',
+    ),
+]
+
 # The GTK 4 widgets, once for each Granite major that is wanted: 7 and 9 share the source and differ only in which Granite
 # the application links, since two Granite majors cannot live in one process.
 foreach major : get_option('granite')
@@ -8,6 +25,9 @@ foreach major : get_option('granite')
             dependency('granite-' + major),
             dependency('gee-0.8'),
             dependency('libadwaita-1', version: '>= 1.4'),
+            dependency('gtk4-wayland'),
+            dependency('wayland-client'),
+            meson.get_compiler('c').find_library('m'),
         ]
 
         lib = library(
@@ -15,6 +35,9 @@ foreach major : get_option('granite')
             widget_sources,
             # GTK 4 only: elementary's source list, for app sidebars, and the view for settings pages
             files('SourceList.vala', 'SettingsView.vala', 'StackSwitcher.vala'),
+            # The coloured header bar of an app's brand
+            files('Brand.vala', 'HeaderContrast.vala', 'contrast-wayland.c', 'contrast.vapi'),
+            contrast_protocol,
             dependencies: gtk4_deps,
             vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1', '--define', 'GTK4'],
             vala_header: 'marble-' + major + '.h',

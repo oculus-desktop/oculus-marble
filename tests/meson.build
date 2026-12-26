@@ -138,6 +138,18 @@ if get_option('granite').contains('9')
          meson.current_source_dir(), meson.project_build_root() / 'core', meson.project_build_root() / 'gtk4'], timeout: 90)
 endif
 
+# The header bar colours: no display needed
+if get_option('granite').contains('9')
+    brand_test = executable(
+        'brand-test',
+        'BrandTest.vala',
+        dependencies: [marble9_dep],
+        vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1',
+                    '--vapidir', meson.project_build_root() / 'gtk4', '--pkg', 'marble-9'],
+    )
+    test('brand', brand_test)
+endif
+
 # Each widget vapi brings the packages it refers to
 foreach major : get_option('granite')
     test('vapi-deps-' + major, find_program('bash'), args: [files('vapi-deps-test.sh'), find_program('valac'), major,
