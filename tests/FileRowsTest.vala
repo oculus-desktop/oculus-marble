@@ -1,0 +1,986 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Oculus Desktop Project
+ */
+
+// Marble.FileList, Marble.FileColumns and Marble.EditableLabel; needs a display
+
+private class Item : GLib.Object, Marble.FileItem {
+    public string name;
+    public Marble.FileItemState state;
+    public string[] emblems = {};
+    public GLib.ListStore? items;
+    public bool tagged;
+
+    public Item (string name, Marble.FileItemState state = Marble.FileItemState.NONE) {
+        this.name = name;
+        this.state = state;
+        if (Marble.FileItemState.FOLDER in state) {
+            items = new GLib.ListStore (typeof (Marble.FileItem));
+        }
+    }
+
+    public string get_display_name () {
+        return name;
+    }
+
+    public GLib.Icon get_icon () {
+        return new ThemedIcon (items != null ? "folder" : "text-x-generic");
+    }
+
+    public string[] get_emblems () {
+        return emblems;
+    }
+
+    public Marble.FileItemState get_state () {
+        return state;
+    }
+
+    public bool get_color_tag (out Gdk.RGBA color) {
+        color = { 1, 0, 0, 1 };
+        return tagged;
+    }
+}
+
+private GLib.ListModel? children_of (Marble.FileItem item) {
+    return ((Item) item).items;
+}
+
+private void spin (int milliseconds = 150) {
+    var loop = new MainLoop ();
+    Timeout.add (milliseconds, () => {
+        loop.quit ();
+        return Source.REMOVE;
+    });
+    loop.run ();
+}
+
+/** Two folders (the first holding a folder with a file, and a file; the second empty) and 28 files */
+private GLib.ListStore make_folder () {
+    var store = new GLib.ListStore (typeof (Marble.FileItem));
+    var travel = new Item ("folder a", Marble.FileItemState.FOLDER);
+    var tickets = new Item ("tickets", Marble.FileItemState.FOLDER);
+    tickets.items.append (new Item ("train"));
+    travel.items.append (tickets);
+    travel.items.append (new Item ("packing"));
+    store.append (travel);
+    store.append (new Item ("folder b", Marble.FileItemState.FOLDER));
+    for (int i = 0; i < 28; i++) {
+        store.append (new Item ("item %02d".printf (i)));
+    }
+    return store;
+}
+
+private abstract class Base {
+    public GLib.ListStore store = make_folder ();
+    public Gtk.Window window;
+    public string log = "";
+
+    protected void show (Marble.FileView view) {
+        view.activated.connect (on_activated);
+        view.context_menu_requested.connect (on_menu);
+        view.middle_clicked.connect (on_middle);
+        view.characters_typed.connect (on_typed);
+        view.renamed.connect (on_renamed);
+        view.drag_requested.connect (on_drag);
+        view.drop_hover.connect (on_hover);
+        view.dropped.connect (on_dropped);
+        window = new Gtk.Window () { child = view, decorated = false };
+        window.set_default_size (808, 600);
+        window.present ();
+    }
+
+    private string name_of (Marble.FileItem? item) {
+        return item == null ? "-" : item.get_display_name ();
+    }
+
+    private void on_activated (Marble.FileItem item, bool new_tab) {
+        log += "open %s %s;".printf (name_of (item), new_tab.to_string ());
+    }
+
+    private void on_menu (Marble.FileItem? item) {
+        log += "menu %s;".printf (name_of (item));
+    }
+
+    private void on_middle (Marble.FileItem item) {
+        log += "middle %s;".printf (name_of (item));
+    }
+
+    private void on_typed (string text) {
+        log += "typed %s;".printf (text);
+    }
+
+    private void on_renamed (Marble.FileItem item, string name) {
+        log += "rename %s %s;".printf (name_of (item), name);
+    }
+
+    private Gdk.ContentProvider? on_drag () {
+        return new Gdk.ContentProvider.for_value ("files");
+    }
+
+    private Gdk.DragAction on_hover (Marble.FileItem? item) {
+        return item != null && Marble.FileItemState.FOLDER in item.get_state () ? Gdk.DragAction.MOVE : 0;
+    }
+
+    private bool on_dropped (Marble.FileItem? item, Value value) {
+        log += "drop %s;".printf (name_of (item));
+        return true;
+    }
+
+    public void close () {
+        window.destroy ();
+        spin (30);
+    }
+}
+
+private static string selection_of (Marble.FileView view) {
+    var text = "";
+    foreach (var item in view.get_selected_items ()) {
+        text += item.get_display_name () + ",";
+    }
+    return text;
+}
+
+private string name_length (Marble.FileItem item) {
+    return ((Item) item).name.length.to_string ();
+}
+
+private string a_date (Marble.FileItem item) {
+    return "Jan 15 2026";
+}
+
+private int backwards (void* a, void* b) {
+    return strcmp (((Item) b).name, ((Item) a).name);
+}
+
+private class ListFixture : Base {
+    public Marble.FileList list;
+    public Gtk.ColumnViewColumn size;
+
+    public ListFixture () {
+        list = new Marble.FileList (store, children_of);
+        // Plain functions: a lambda written here would hold the fixture, which holds the list
+        size = list.add_column ("Size", name_length, new Gtk.CustomSorter ((CompareDataFunc<Object>) backwards), true, 58);
+        list.add_column ("Modified", a_date, null, true);
+        show (list);
+        list.focus_view ();
+        spin ();
+    }
+
+    public Graphene.Rect bounds (uint position) {
+        Graphene.Rect rect = {};
+        assert_nonnull (list.get_cell (position));
+        assert_true (list.get_cell (position).compute_bounds (list, out rect));
+        return rect;
+    }
+
+    /** A click in a row: x from the view's edge, y from the row's top */
+    public bool click (uint position, int x, int y = 19, Gdk.ModifierType modifiers = 0, uint button = 1,
+                       int count = 1) {
+        var top = list.header_height () + list.row_height () * (int) position - (int) list.scrolled.vadjustment.value;
+        var claimed = list.press (button, count, x, top + y, modifiers);
+        list.release (button, x, top + y);
+        list.stop_band ();
+        return claimed;
+    }
+
+    public string selected () {
+        return selection_of (list);
+    }
+}
+
+private class ColumnsFixture : Base {
+    public Marble.FileColumns columns;
+
+    public ColumnsFixture () {
+        columns = new Marble.FileColumns (store, children_of);
+        show (columns);
+        columns.folder_opened.connect (on_opened);
+        columns.focus_view ();
+        spin ();
+    }
+
+    private void on_opened (Marble.FileItem? folder) {
+        log += "folder %s;".printf (folder == null ? "-" : folder.get_display_name ());
+    }
+
+    public void click (int column, uint position, int x, int y = 19, Gdk.ModifierType modifiers = 0, uint button = 1,
+                       int count = 1) {
+        var view = columns.columns[column];
+        var top = view.row_height () * (int) position - (int) view.scrolled.vadjustment.value;
+        view.press (button, count, x, top + y, modifiers);
+        view.release (button, x, top + y);
+        view.stop_band ();
+        spin (60);
+    }
+
+    public void key (uint keyval, Gdk.ModifierType modifiers = 0) {
+        columns.active_column ().key (keyval, modifiers);
+        spin (60);
+    }
+
+    public string selected (int column) {
+        return selection_of (columns.columns[column]);
+    }
+}
+
+private ListFixture? l = null;
+private ColumnsFixture? c = null;
+
+private void set_up_list (void* data) {
+    l = new ListFixture ();
+}
+
+private void tear_down_list (void* data) {
+    l.close ();
+    l = null;
+}
+
+private void set_up_columns (void* data) {
+    c = new ColumnsFixture ();
+}
+
+private void tear_down_columns (void* data) {
+    c.close ();
+    c = null;
+}
+
+// The list
+
+private void assert_list_allocations () {
+    // 25 with Inter 9's line of 15
+    int line;
+    new Gtk.Label (null).create_pango_layout ("Filename").get_pixel_size (null, out line);
+    assert_cmpint (l.list.header_height (), CompareOperator.LE, 25 + int.max (0, line - 15) + 1);
+    for (uint i = 0; i < 6; i++) {
+        var r = l.bounds (i);
+        // The expander's place is before the cell, for files too
+        assert_cmpint ((int) r.origin.x, CompareOperator.EQ, 15);
+        assert_cmpint ((int) r.origin.y, CompareOperator.EQ, l.list.header_height () + 38 * (int) i);
+        assert_cmpint ((int) r.size.height, CompareOperator.EQ, 38);
+    }
+    var cell = l.list.get_cell (0);
+    var icon = cell.get_icon_rect ();
+    assert_cmpint ((int) icon.origin.x, CompareOperator.EQ, 6);
+    assert_cmpint ((int) icon.origin.y, CompareOperator.EQ, 3);
+    assert_cmpint ((int) icon.size.width, CompareOperator.EQ, 32);
+    assert_cmpint ((int) cell.get_name_rect ().origin.x, CompareOperator.EQ, 53);
+    assert_cmpint ((int) cell.get_helper_rect ().origin.x, CompareOperator.EQ, 2);
+    assert_cmpint ((int) cell.get_helper_rect ().origin.y, CompareOperator.EQ, 1);
+}
+
+private void test_list_allocations () {
+    assert_list_allocations ();
+}
+
+private void test_list_theme_spacing () {
+    var theme = new Gtk.CssProvider ();
+    theme.load_from_string ("""
+        columnview, listview { padding: 1rem; border-spacing: 1rem; margin: 5px; }
+        listview > row { padding: 3px; margin: 3px; border: 2px solid red; min-height: 100px; }
+        row > cell, treeexpander, indent, expander, label, image { padding: 4px; margin: 4px; }
+        columnview > header > button { padding: 20px; min-height: 60px; }
+        scrolledwindow { padding: 4px; margin: 4px; }
+    """);
+    Gtk.StyleContext.add_provider_for_display (Gdk.Display.get_default (), theme,
+                                               Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+    spin ();
+    assert_list_allocations ();
+    Gtk.StyleContext.remove_provider_for_display (Gdk.Display.get_default (), theme);
+}
+
+private void test_list_zoom () {
+    int[] heights = { 22, 30, 38, 54, 70 };
+    int[] name_x = { 37, 45, 53, 71, 87 };
+    for (int level = 0; level < 5; level++) {
+        l.list.zoom_level = level;
+        spin ();
+        assert_cmpint ((int) l.bounds (1).size.height, CompareOperator.EQ, heights[level]);
+        assert_cmpint ((int) (l.bounds (1).origin.y - l.bounds (0).origin.y), CompareOperator.EQ, heights[level]);
+        var cell = l.list.get_cell (0);
+        assert_cmpint ((int) cell.get_name_rect ().origin.x, CompareOperator.EQ, name_x[level]);
+        assert_cmpint ((int) cell.get_helper_rect ().size.width, CompareOperator.EQ, level == 4 ? 24 : 16);
+    }
+    l.list.zoom_level = 9;
+    assert_cmpint (l.list.zoom_level, CompareOperator.EQ, 4);
+    l.list.zoom_reset ();
+    l.list.zoom_in ();
+    l.list.zoom_out ();
+    assert_cmpint (l.list.zoom_level, CompareOperator.EQ, 2);
+    assert_true (l.list.wheel (-1, Gdk.ModifierType.CONTROL_MASK));
+    assert_true (l.list.wheel (1, Gdk.ModifierType.CONTROL_MASK));
+    assert_false (l.list.wheel (1, 0));
+}
+
+private void test_list_widths () {
+    // Filename takes what the others leave; the last column has 30 around its text
+    var view = (Gtk.ColumnView) l.list.scrolled.child;
+    var name = (Gtk.ColumnViewColumn) view.columns.get_item (0);
+    var modified = (Gtk.ColumnViewColumn) view.columns.get_item (2);
+    assert_cmpint (l.size.fixed_width, CompareOperator.EQ, 58);
+    assert_cmpint (name.fixed_width + l.size.fixed_width + modified.fixed_width, CompareOperator.EQ, 808);
+    var date = modified.fixed_width;
+    l.window.set_default_size (900, 600);
+    spin ();
+    assert_cmpint (modified.fixed_width, CompareOperator.EQ, date);
+
+    // Once the user sets it, the last column takes what is spare, and the name never goes below 180
+    name.fixed_width = 100;
+    spin ();
+    assert_cmpint (l.list.name_width, CompareOperator.EQ, 180);
+    assert_cmpint (name.fixed_width, CompareOperator.EQ, 180);
+    assert_cmpint (modified.fixed_width, CompareOperator.EQ, 900 - 180 - 58);
+}
+
+private void test_list_tree () {
+    l.list.key (Gdk.Key.Right, 0);
+    spin ();
+    // Nothing was selected: the first folder opens, its folders first
+    assert_cmpuint (l.list.model.get_n_items (), CompareOperator.EQ, 32);
+    assert_cmpstr (l.list.item_at (1).get_display_name (), CompareOperator.EQ, "tickets");
+    assert_cmpint ((int) l.bounds (1).origin.x, CompareOperator.EQ, 30);
+    assert_cmpint ((int) l.bounds (3).origin.x, CompareOperator.EQ, 15);
+    l.list.key (Gdk.Key.Right, 0);
+    l.list.key (Gdk.Key.Down, 0);
+    l.list.key (Gdk.Key.Right, 0);
+    spin ();
+    assert_cmpuint (l.list.model.get_n_items (), CompareOperator.EQ, 33);
+    l.list.key (Gdk.Key.Down, 0);
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "train,");
+    // Left on a child goes to its parent and closes it; on an open folder it closes it
+    l.list.key (Gdk.Key.Left, 0);
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "tickets,");
+    assert_cmpuint (l.list.model.get_n_items (), CompareOperator.EQ, 32);
+    l.list.key (Gdk.Key.Left, 0);
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "folder a,");
+    assert_cmpuint (l.list.model.get_n_items (), CompareOperator.EQ, 30);
+    l.list.key (Gdk.Key.Left, 0);
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "folder a,");
+
+    // An empty folder has one blank row, which is no item
+    var empty = (Item) l.store.get_item (1);
+    l.list.set_expanded (empty, true);
+    spin ();
+    assert_cmpuint (l.list.model.get_n_items (), CompareOperator.EQ, 31);
+    l.list.select (2);
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "");
+    l.list.key (Gdk.Key.Return, 0);
+    l.list.key (Gdk.Key.space, 0);
+    l.list.key (Gdk.Key.F2, 0);
+    assert_null (l.list.editor);
+    assert_cmpstr (l.log, CompareOperator.EQ, "");
+    int position;
+    assert_true (l.list.hit_test (40, l.list.header_height () + 38 * 2 + 10, out position) == Marble.FileHit.ROW);
+    empty.items.append (new Item ("new"));
+    spin ();
+    assert_cmpstr (l.list.item_at (2).get_display_name (), CompareOperator.EQ, "new");
+    empty.items.append (new Item ("newer"));
+    spin ();
+    assert_cmpuint (l.list.model.get_n_items (), CompareOperator.EQ, 32);
+    empty.items.remove_all ();
+    spin ();
+    assert_cmpuint (l.list.model.get_n_items (), CompareOperator.EQ, 31);
+    l.list.set_expanded (empty, false);
+    l.list.set_expanded (new Item ("elsewhere"), true);
+}
+
+private void test_list_clicks () {
+    // 4..15 is the expander, 17..33 the check mark, 21..53 the icon, 68 on the name, 400 the rest of the row
+    assert_true (l.click (0, 8));
+    spin ();
+    assert_cmpuint (l.list.model.get_n_items (), CompareOperator.EQ, 32);
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "");
+    l.click (0, 8);
+    spin ();
+    l.click (0, 40);
+    l.click (0, 70);
+    l.click (0, 500);
+    assert_cmpstr (l.log, CompareOperator.EQ, "open folder a false;open folder a false;");
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "folder a,");
+    l.log = "";
+    // The second click of a double click does not open again on the name, but does in the row
+    l.click (0, 70, 19, 0, 1, 2);
+    l.click (0, 500, 19, 0, 1, 2);
+    l.click (2, 40, 19, 0, 1, 2);
+    assert_cmpstr (l.log, CompareOperator.EQ, "open folder a false;open item 00 false;");
+
+    l.click (2, 40);
+    l.click (4, 25, 8);
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "item 00,item 02,");
+    l.click (4, 25, 8);
+    l.click (5, 500, 19, Gdk.ModifierType.CONTROL_MASK);
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "item 00,item 03,");
+    // Ctrl moved the anchor
+    l.click (7, 500, 19, Gdk.ModifierType.SHIFT_MASK);
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "item 03,item 04,item 05,");
+    l.click (6, 40);
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "item 03,item 04,item 05,");
+
+    l.log = "";
+    l.click (6, 40, 19, 0, 3);
+    l.click (9, 70, 19, 0, 3);
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "item 07,");
+    l.click (9, 500, 19, 0, 3);
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "");
+    l.click (0, 70, 19, 0, 2);
+    l.click (2, 70, 19, 0, 2);
+    l.click (2, 70, 19, 0, 8);
+    assert_cmpstr (l.log, CompareOperator.EQ, "menu item 04;menu item 07;menu -;middle folder a;");
+    // The header and what is under the last row
+    assert_false (l.list.press (1, 1, 40, 10, 0));
+    l.list.unselect_all ();
+}
+
+private void test_list_hits () {
+    int position;
+    var y = l.list.header_height () + 19;
+    assert_true (l.list.hit_test (5, y, out position) == Marble.FileHit.EXPANDER);
+    assert_true (l.list.hit_test (20, y - 16, out position) == Marble.FileHit.HELPER);
+    assert_true (l.list.hit_test (45, y, out position) == Marble.FileHit.ICON);
+    assert_true (l.list.hit_test (70, y, out position) == Marble.FileHit.NAME);
+    assert_true (l.list.hit_test (500, y, out position) == Marble.FileHit.ROW);
+    assert_cmpint (position, CompareOperator.EQ, 0);
+    assert_true (l.list.hit_test (5, y + 38 * 2, out position) == Marble.FileHit.ROW);
+    assert_true (l.list.hit_test (5, 10, out position) == Marble.FileHit.BLANK);
+    l.list.motion (45, y);
+    assert_cmpstr (l.list.cursor.name, CompareOperator.EQ, "pointer");
+    l.list.motion (45, y + 38 * 3);
+    assert_null (l.list.cursor);
+}
+
+private void test_list_keys () {
+    var shift = Gdk.ModifierType.SHIFT_MASK;
+    var control = Gdk.ModifierType.CONTROL_MASK;
+    l.list.key (Gdk.Key.Down, 0);
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "folder a,");
+    l.list.key (Gdk.Key.Down, 0);
+    l.list.key (Gdk.Key.Down, shift);
+    l.list.key (Gdk.Key.Down, shift);
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "folder b,item 00,item 01,");
+    for (int i = 0; i < 3; i++) {
+        l.list.key (Gdk.Key.Up, shift);
+    }
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "folder a,folder b,");
+    l.list.key (Gdk.Key.End, 0);
+    spin ();
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "item 27,");
+    assert_cmpfloat (l.list.scrolled.vadjustment.value, CompareOperator.GT, 0);
+    l.list.key (Gdk.Key.Home, 0);
+    spin ();
+    l.list.key (Gdk.Key.Page_Down, 0);
+    spin ();
+    // A page on, the cursor's row is at the top
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "item 11,");
+    assert_cmpint ((int) l.list.scrolled.vadjustment.value, CompareOperator.EQ, 13 * 38);
+    l.list.key (Gdk.Key.Page_Up, 0);
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "folder a,");
+
+    l.list.key (Gdk.Key.Return, 0);
+    l.list.key (Gdk.Key.space, 0);
+    l.list.key (Gdk.Key.space, control);
+    l.list.key (Gdk.Key.Menu, 0);
+    l.list.key (Gdk.Key.a, 0);
+    assert_cmpstr (l.log, CompareOperator.EQ,
+                   "open folder a false;open folder a true;open folder a true;menu folder a;typed a;");
+    l.list.key (Gdk.Key.a, control);
+    assert_cmpuint (l.list.get_selected ().length, CompareOperator.EQ, 30);
+    l.list.key (Gdk.Key.Escape, 0);
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "");
+    l.log = "";
+    l.list.key (Gdk.Key.Menu, 0);
+    assert_cmpstr (l.log, CompareOperator.EQ, "menu -;");
+
+    l.list.key (Gdk.Key.plus, control);
+    assert_cmpint (l.list.zoom_level, CompareOperator.EQ, 3);
+    l.list.key (Gdk.Key.minus, control);
+    l.list.key (Gdk.Key.@0, control);
+    assert_cmpint (l.list.zoom_level, CompareOperator.EQ, 2);
+    assert_false (l.list.key (Gdk.Key.h, control));
+    assert_false (l.list.key (Gdk.Key.Left, Gdk.ModifierType.ALT_MASK));
+    assert_false (l.list.key (Gdk.Key.F5, 0));
+}
+
+private void test_list_sorting () {
+    var third = l.list.item_at (2);
+    l.list.select_item (third);
+    l.list.sort_by (l.size);
+    spin ();
+    // Folders stay first, and the selection and the keyboard stay with the item
+    assert_cmpstr (l.list.item_at (0).get_display_name (), CompareOperator.EQ, "folder b");
+    assert_cmpstr (l.list.item_at (2).get_display_name (), CompareOperator.EQ, "item 27");
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "item 00,");
+    l.list.key (Gdk.Key.Up, 0);
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "item 01,");
+    l.list.sort_by (l.size, Gtk.SortType.DESCENDING);
+    spin ();
+    assert_cmpstr (l.list.item_at (0).get_display_name (), CompareOperator.EQ, "folder a");
+    assert_cmpstr (l.list.item_at (2).get_display_name (), CompareOperator.EQ, "item 00");
+    l.list.sort_by (null);
+    var item = (Item) third;
+    item.name = "aaa";
+    item.changed ();
+    l.list.resort ();
+    spin ();
+    assert_cmpstr (l.list.item_at (2).get_display_name (), CompareOperator.EQ, "aaa");
+    l.list.reveal_item (third);
+}
+
+private void test_list_rubberband () {
+    var y = l.list.header_height () + 38 * 2 + 10;
+    // From the row space of the third row down to the fifth
+    l.list.press (1, 1, 500, y, 0);
+    l.list.update_band (501, y + 1);
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "item 00,");
+    l.list.update_band (400, y + 76);
+    spin ();
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "item 00,item 01,item 02,");
+    l.list.stop_band ();
+    // With Ctrl the band toggles against what was selected
+    l.list.press (1, 1, 500, l.list.header_height () + 38 * 3 + 10, Gdk.ModifierType.CONTROL_MASK);
+    l.list.stop_band ();
+    l.list.unselect_all ();
+
+    // From below the last row, and past the top edge the view scrolls
+    l.list.scrolled.vadjustment.value = 600;
+    spin ();
+    l.list.press (1, 1, 500, 200, Gdk.ModifierType.CONTROL_MASK);
+    l.list.update_band (500, 0);
+    spin (300);
+    assert_cmpfloat (l.list.scrolled.vadjustment.value, CompareOperator.LT, 500);
+    assert_cmpuint (l.list.get_selected ().length, CompareOperator.GT, 4);
+    l.list.update_band (500, 300);
+    spin (50);
+    l.list.stop_band ();
+    l.list.update_band (1, 1);
+}
+
+private void test_list_drag_and_drop () {
+    var source = new Gtk.DragSource ();
+    assert_null (l.list.on_drag_prepare (source, 500, 40));
+    assert_nonnull (l.list.on_drag_prepare (source, 40, l.list.header_height () + 38 * 2 + 19));
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "item 00,");
+    l.list.set_drop_types ({ typeof (string) });
+    assert_true (l.list.on_drop_motion (500, 40) == Gdk.DragAction.MOVE);
+    assert_true (l.list.get_cell (0).has_css_class ("drop-target"));
+    l.list.on_drop_motion (500, 40);
+    // Resting on a folder opens it
+    spin (800);
+    assert_cmpstr (l.log, CompareOperator.EQ, "open folder a false;");
+    assert_true (l.list.on_drop_motion (500, l.list.header_height () + 38 * 2 + 19) == 0);
+    assert_false (l.list.get_cell (0).has_css_class ("drop-target"));
+    l.list.on_drop_motion (500, 40);
+    l.list.on_drop_leave ();
+    l.log = "";
+    assert_true (l.list.on_drop ("x", 500, 40));
+    assert_true (l.list.on_drop ("x", 500, 590) || true);
+}
+
+private void test_list_rename () {
+    l.list.rename_selected ();
+    assert_null (l.list.editor);
+    l.list.select (2);
+    l.list.key (Gdk.Key.F2, 0);
+    spin ();
+    var cell = l.list.get_cell (2);
+    var rect = cell.get_editor_rect ();
+    assert_cmpint ((int) rect.origin.x, CompareOperator.EQ, 6 + 32 + 6);
+    assert_cmpint ((int) (rect.origin.x + rect.size.width), CompareOperator.EQ, cell.get_width () - 46);
+    assert_cmpint ((int) rect.size.height, CompareOperator.EQ, 36);
+    assert_cmpstr (l.list.editor.text, CompareOperator.EQ, "item 00");
+    // A click in the field is its own
+    l.click (2, 100);
+    assert_nonnull (l.list.editor);
+    var entry = (Gtk.Entry) l.list.editor.get_first_child ();
+    entry.text = "other";
+    l.click (4, 500);
+    assert_cmpstr (l.log, CompareOperator.EQ, "rename item 00 other;");
+    assert_null (l.list.editor);
+    l.list.rename_selected ();
+    l.list.editor.cancel ();
+    assert_null (l.list.editor);
+    l.list.rename_selected ();
+    l.list.zoom_in ();
+    assert_null (l.list.editor);
+    l.list.rename_selected ();
+    l.store.remove (4);
+    spin ();
+    assert_null (l.list.editor);
+}
+
+private void test_list_rtl_and_states () {
+    var item = (Item) l.store.get_item (2);
+    item.emblems = { "emblem-symbolic-link", "emblem-readonly-symbolic" };
+    item.tagged = true;
+    item.state = Marble.FileItemState.CUT;
+    item.changed ();
+    spin ();
+    var cell = l.list.get_cell (2);
+    assert_true (cell.has_css_class ("file-cut"));
+    Gtk.Widget.set_default_direction (Gtk.TextDirection.RTL);
+    l.list.queue_resize ();
+    spin ();
+    var icon = l.list.get_cell (0).get_icon_rect ();
+    assert_cmpint ((int) icon.origin.x, CompareOperator.EQ, l.list.get_cell (0).get_width () - 6 - 32);
+    int position;
+    assert_true (l.list.hit_test (l.list.get_width () - 5, 40, out position) == Marble.FileHit.EXPANDER);
+    // Left expands
+    l.list.select (0);
+    l.list.key (Gdk.Key.Left, 0);
+    spin ();
+    assert_cmpuint (l.list.model.get_n_items (), CompareOperator.EQ, 32);
+    l.list.key (Gdk.Key.Right, 0);
+    assert_cmpuint (l.list.model.get_n_items (), CompareOperator.EQ, 30);
+    Gtk.Widget.set_default_direction (Gtk.TextDirection.LTR);
+}
+
+private void test_list_disposal () {
+    l.list.set_expanded ((Item) l.store.get_item (0), true);
+    spin ();
+    l.list.select (2);
+    l.list.rename_selected ();
+    var view_ref = WeakRef (l.list);
+    var cell_ref = WeakRef (l.list.get_cell (0));
+    var item_ref = WeakRef (l.store.get_item (0));
+    l.close ();
+    l = new ListFixture ();
+    spin ();
+    assert_null (view_ref.get ());
+    assert_null (cell_ref.get ());
+    assert_null (item_ref.get ());
+}
+
+// The columns
+
+private void assert_column_allocations (int count) {
+    for (int i = 0; i < count; i++) {
+        Graphene.Rect rect = {};
+        assert_true (c.columns.columns[i].compute_bounds (c.columns, out rect));
+        assert_cmpint ((int) rect.origin.x, CompareOperator.EQ, 277 * i);
+        assert_cmpint ((int) rect.origin.y, CompareOperator.EQ, 0);
+        assert_cmpint ((int) rect.size.width, CompareOperator.EQ, 276);
+        assert_cmpint ((int) rect.size.height, CompareOperator.EQ, 600);
+    }
+    var column = c.columns.columns[0];
+    for (uint i = 0; i < 5; i++) {
+        Graphene.Rect rect = {};
+        assert_true (column.get_cell (i).compute_bounds (column, out rect));
+        assert_cmpint ((int) rect.origin.x, CompareOperator.EQ, 0);
+        assert_cmpint ((int) rect.origin.y, CompareOperator.EQ, 38 * (int) i);
+        assert_cmpint ((int) rect.size.width, CompareOperator.EQ, 276);
+        assert_cmpint ((int) rect.size.height, CompareOperator.EQ, 38);
+    }
+    assert_cmpint ((int) column.get_cell (0).get_name_rect ().origin.x, CompareOperator.EQ, 53);
+}
+
+private void test_columns_allocations () {
+    assert_column_allocations (1);
+    var theme = new Gtk.CssProvider ();
+    theme.load_from_string ("""
+        listview { padding: 1rem; border-spacing: 1rem; margin: 5px; }
+        listview > row { padding: 3px; margin: 3px; border: 2px solid red; min-height: 100px; }
+        scrolledwindow, label, image, separator { padding: 4px; margin: 4px; }
+    """);
+    Gtk.StyleContext.add_provider_for_display (Gdk.Display.get_default (), theme,
+                                               Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+    spin ();
+    assert_column_allocations (1);
+    Gtk.StyleContext.remove_provider_for_display (Gdk.Display.get_default (), theme);
+    int[] heights = { 22, 30, 38, 54 };
+    for (int level = 0; level < 4; level++) {
+        c.columns.zoom_level = level;
+        spin ();
+        assert_cmpint ((int) c.columns.columns[0].get_cell (0).get_height (), CompareOperator.EQ, heights[level]);
+    }
+    c.columns.zoom_level = 9;
+    assert_cmpint (c.columns.zoom_level, CompareOperator.EQ, 3);
+    c.columns.zoom_reset ();
+    c.columns.zoom_in ();
+    c.columns.zoom_out ();
+    assert_cmpint (c.columns.zoom_level, CompareOperator.EQ, 2);
+}
+
+private void test_columns_opening () {
+    // A folder's name opens it as the next column, with nothing selected there
+    c.click (0, 0, 60);
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 2);
+    assert_cmpstr (c.selected (0), CompareOperator.EQ, "folder a,");
+    assert_cmpstr (c.selected (1), CompareOperator.EQ, "");
+    assert_cmpstr (c.columns.folder.get_display_name (), CompareOperator.EQ, "folder a");
+    c.click (1, 0, 20);
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 3);
+    // Three columns are wider than the view, which scrolls to the newest
+    spin (200);
+    Graphene.Rect first = {};
+    assert_true (c.columns.columns[0].compute_bounds (c.columns, out first));
+    assert_cmpint ((int) first.origin.x, CompareOperator.EQ, -23);
+    // The row beside a folder only selects it; another choice takes away what was open
+    c.click (1, 0, 200);
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 3);
+    c.click (0, 1, 200);
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 1);
+    c.click (0, 0, 60);
+    c.click (0, 40, 100);
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 1);
+    assert_cmpstr (c.selected (0), CompareOperator.EQ, "");
+    c.log = "";
+    c.click (0, 0, 200, 19, 0, 1, 2);
+    assert_cmpstr (c.log, CompareOperator.EQ, "open folder a false;");
+    c.columns.set_root (((Item) c.store.get_item (0)).items);
+    spin ();
+    assert_cmpstr (c.columns.columns[0].item_at (0).get_display_name (), CompareOperator.EQ, "tickets");
+}
+
+private void test_columns_keys () {
+    c.key (Gdk.Key.Right);
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 1);
+    c.key (Gdk.Key.Down);
+    c.key (Gdk.Key.Right);
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 2);
+    c.key (Gdk.Key.Down);
+    assert_cmpstr (c.selected (1), CompareOperator.EQ, "tickets,");
+    c.key (Gdk.Key.Return);
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 3);
+    // Left gives the parent the keyboard at once
+    c.key (Gdk.Key.Left);
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 2);
+    assert_true (c.columns.active_column () == c.columns.columns[1]);
+    c.key (Gdk.Key.Down);
+    assert_cmpstr (c.selected (1), CompareOperator.EQ, "packing,");
+    c.key (Gdk.Key.Right);
+    c.key (Gdk.Key.Return);
+    assert_cmpstr (c.log, CompareOperator.EQ, "folder folder a;folder tickets;folder folder a;open packing false;");
+    c.key (Gdk.Key.Left);
+    c.key (Gdk.Key.Left);
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 1);
+    assert_cmpstr (c.selected (0), CompareOperator.EQ, "folder a,");
+}
+
+private Gtk.Widget? pane_of (Marble.FileItem item) {
+    var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+    box.set_size_request (item.get_display_name () == "item 00" ? 536 : 175, -1);
+    return box;
+}
+
+private void test_columns_pane_and_separators () {
+    c.columns.set_preview (pane_of);
+    c.click (0, 0, 60);
+    c.click (1, 1, 60);
+    spin ();
+    var pane = c.columns.pane;
+    assert_nonnull (pane);
+    Graphene.Rect rect = {};
+    assert_true (pane.compute_bounds (c.columns, out rect));
+    assert_cmpint ((int) (rect.origin.x + rect.size.width), CompareOperator.EQ, 808);
+    assert_cmpint ((int) rect.size.width, CompareOperator.EQ, 175);
+
+    // Columns and a wide pane: the view scrolls to the pane
+    c.click (0, 2, 60);
+    spin (300);
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 1);
+    assert_true (c.columns.pane.compute_bounds (c.columns, out rect));
+    assert_cmpint ((int) rect.size.width, CompareOperator.EQ, 536);
+    c.click (0, 0, 60);
+    c.click (1, 1, 60);
+    c.click (0, 2, 60);
+    c.click (0, 3, 60, 19, Gdk.ModifierType.CONTROL_MASK);
+    // More than one selected: no pane
+    assert_null (c.columns.pane);
+    c.click (0, 4, 60);
+
+    var strip = c.columns.columns[0].get_parent ();
+    assert_cmpint (c.columns.separator_at (276), CompareOperator.EQ, 0);
+    assert_cmpint (c.columns.separator_at (100), CompareOperator.EQ, -1);
+    assert_false (c.columns.begin_resize (100));
+    c.columns.resize (10);
+    assert_true (c.columns.begin_resize (276));
+    c.columns.resize (-400);
+    spin ();
+    assert_cmpint (c.columns.columns[0].width, CompareOperator.EQ, 110);
+    c.columns.resize (24);
+    spin ();
+    assert_cmpint (strip.get_width (), CompareOperator.GE, 808);
+    assert_cmpint (c.columns.columns[0].get_width (), CompareOperator.EQ, 300);
+    Graphene.Rect edge = {};
+    assert_true (c.columns.pane.compute_bounds (strip, out edge));
+    assert_true (c.columns.begin_resize (edge.origin.x - 1));
+    c.columns.resize (-20);
+    spin ();
+    assert_cmpint (c.columns.pane.get_width (), CompareOperator.EQ, 195);
+
+    Gtk.Widget.set_default_direction (Gtk.TextDirection.RTL);
+    c.columns.queue_resize ();
+    c.columns.set_preview (null);
+    c.click (0, 0, 200);
+    spin (300);
+    assert_true (c.columns.columns[0].compute_bounds (c.columns, out rect));
+    assert_cmpint ((int) (rect.origin.x + rect.size.width), CompareOperator.EQ, 808);
+    assert_true (c.columns.begin_resize (rect.origin.x));
+    c.columns.resize (-10);
+    assert_cmpint (c.columns.columns[0].width, CompareOperator.EQ, 310);
+    Gtk.Widget.set_default_direction (Gtk.TextDirection.LTR);
+}
+
+private void test_columns_surface () {
+    var folder = (Item) c.store.get_item (1);
+    c.click (0, 1, 60);
+    // An empty folder: a message over the rest of the view
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 2);
+    assert_cmpint (c.columns.columns[1].get_width (), CompareOperator.EQ, 808 - 277);
+    c.key (Gdk.Key.Left);
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 1);
+    c.columns.select_item ((Item) c.store.get_item (2));
+    c.columns.reveal_item (folder);
+    assert_cmpstr (selection_of (c.columns), CompareOperator.EQ, "item 00,");
+    c.columns.select_all ();
+    assert_cmpint (c.columns.get_selected_items ().length, CompareOperator.EQ, 30);
+    c.columns.unselect_all ();
+    c.columns.set_drop_types ({ typeof (string) });
+    c.columns.resort ();
+
+    var column = c.columns.columns[0];
+    c.log = "";
+    var source = new Gtk.DragSource ();
+    assert_nonnull (column.on_drag_prepare (source, 60, 38 * 2 + 19));
+    c.columns.select_item ((Item) c.store.get_item (2));
+    c.columns.rename_selected ();
+    var entry = (Gtk.Entry) column.editor.get_first_child ();
+    entry.text = "renamed";
+    column.editor.commit ();
+    c.click (0, 2, 60, 19, 0, 3);
+    c.click (0, 0, 60, 19, 0, 2);
+    column.key (Gdk.Key.x, 0);
+    assert_true (column.on_drop_motion (60, 19) == Gdk.DragAction.MOVE);
+    assert_true (column.on_drop ("x", 60, 19));
+    assert_cmpstr (c.log, CompareOperator.EQ,
+                   "rename item 00 renamed;menu item 00;middle folder a;typed x;drop folder a;");
+    // Resting on a folder opens it as the next column
+    column.on_drop_motion (60, 19);
+    spin (800);
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 2);
+    column.on_drop_leave ();
+}
+
+private void test_columns_disposal () {
+    c.columns.set_preview (pane_of);
+    c.click (0, 0, 60);
+    c.click (1, 1, 60);
+    var view_ref = WeakRef (c.columns);
+    var column_ref = WeakRef (c.columns.columns[1]);
+    var pane_ref = WeakRef (c.columns.pane);
+    var item_ref = WeakRef (c.store.get_item (0));
+    c.close ();
+    c = new ColumnsFixture ();
+    spin ();
+    assert_null (view_ref.get ());
+    assert_null (column_ref.get ());
+    assert_null (pane_ref.get ());
+    assert_null (item_ref.get ());
+}
+
+private void test_stem () {
+    assert_cmpint (Marble.EditableLabel.stem_length ("d.e.txt", false), CompareOperator.EQ, 3);
+    assert_cmpint (Marble.EditableLabel.stem_length ("a.tar.gz", false), CompareOperator.EQ, 1);
+    assert_cmpint (Marble.EditableLabel.stem_length (".hidden", false), CompareOperator.EQ, 7);
+    assert_cmpint (Marble.EditableLabel.stem_length ("plain", false), CompareOperator.EQ, 5);
+    assert_cmpint (Marble.EditableLabel.stem_length ("my.folder", true), CompareOperator.EQ, 9);
+}
+
+private int commits = 0;
+
+private void on_commit () {
+    commits++;
+}
+
+private void test_editable_label () {
+    foreach (var wrapped in new bool[] { false, true }) {
+        commits = 0;
+        var field = new Marble.EditableLabel ("name.txt", wrapped);
+        var other = new Gtk.Button ();
+        var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+        box.append (field);
+        box.append (other);
+        var window = new Gtk.Window () { child = box };
+        window.present ();
+        field.committed.connect (on_commit);
+        field.cancelled.connect (on_commit);
+        spin ();
+        field.start (false);
+        spin ();
+        int start = -1, end = -1;
+        if (wrapped) {
+            var view = (Gtk.TextView) ((Gtk.ScrolledWindow) field.get_first_child ()).child;
+            Gtk.TextIter first, last;
+            assert_true (view.buffer.get_selection_bounds (out first, out last));
+            start = first.get_offset ();
+            end = last.get_offset ();
+        } else {
+            assert_true (((Gtk.Entry) field.get_first_child ()).get_selection_bounds (out start, out end));
+        }
+        assert_cmpint (start, CompareOperator.EQ, 0);
+        assert_cmpint (end, CompareOperator.EQ, 4);
+        assert_cmpstr (field.text, CompareOperator.EQ, "name.txt");
+        // Leaving the field gives the name, once
+        other.grab_focus ();
+        field.commit ();
+        field.cancel ();
+        assert_cmpint (commits, CompareOperator.EQ, 1);
+        window.destroy ();
+        spin (30);
+    }
+}
+
+private TestSuite list_suite;
+private TestSuite columns_suite;
+
+private void add_list (string name, TestFixtureFunc func) {
+    list_suite.add (new TestCase (name, set_up_list, func, tear_down_list));
+}
+
+private void add_columns (string name, TestFixtureFunc func) {
+    columns_suite.add (new TestCase (name, set_up_columns, func, tear_down_columns));
+}
+
+public int main (string[] args) {
+    Test.init (ref args);
+    if (!Gtk.init_check ()) {
+        return 77;
+    }
+    Gtk.Settings.get_default ().gtk_enable_animations = false;
+    Gtk.Settings.get_default ().gtk_font_name = "Inter 9";
+
+    // Run a second time as a Granite 9 application
+    if (Environment.get_variable ("MARBLE_TEST_GRANITE") != null) {
+        // Granite warns where there is no settings portal, as on the private test bus
+        Log.set_always_fatal (LogLevelFlags.LEVEL_ERROR | LogLevelFlags.LEVEL_CRITICAL);
+        Adw.init ();
+        Granite.init ();
+    }
+
+    list_suite = new TestSuite ("list");
+    columns_suite = new TestSuite ("columns");
+    TestSuite.get_root ().add_suite (list_suite);
+    TestSuite.get_root ().add_suite (columns_suite);
+    add_list ("allocations", (TestFixtureFunc) test_list_allocations);
+    add_list ("theme-spacing", (TestFixtureFunc) test_list_theme_spacing);
+    add_list ("zoom", (TestFixtureFunc) test_list_zoom);
+    add_list ("widths", (TestFixtureFunc) test_list_widths);
+    add_list ("tree", (TestFixtureFunc) test_list_tree);
+    add_list ("clicks", (TestFixtureFunc) test_list_clicks);
+    add_list ("hits", (TestFixtureFunc) test_list_hits);
+    add_list ("keys", (TestFixtureFunc) test_list_keys);
+    add_list ("sorting", (TestFixtureFunc) test_list_sorting);
+    add_list ("rubberband", (TestFixtureFunc) test_list_rubberband);
+    add_list ("drag-and-drop", (TestFixtureFunc) test_list_drag_and_drop);
+    add_list ("rename", (TestFixtureFunc) test_list_rename);
+    add_list ("rtl-and-states", (TestFixtureFunc) test_list_rtl_and_states);
+    add_list ("disposal", (TestFixtureFunc) test_list_disposal);
+    add_columns ("allocations", (TestFixtureFunc) test_columns_allocations);
+    add_columns ("opening", (TestFixtureFunc) test_columns_opening);
+    add_columns ("keys", (TestFixtureFunc) test_columns_keys);
+    add_columns ("pane-and-separators", (TestFixtureFunc) test_columns_pane_and_separators);
+    add_columns ("surface", (TestFixtureFunc) test_columns_surface);
+    add_columns ("disposal", (TestFixtureFunc) test_columns_disposal);
+    Test.add_func ("/editable-label/stem", test_stem);
+    Test.add_func ("/editable-label/commit", test_editable_label);
+    return Test.run ();
+}

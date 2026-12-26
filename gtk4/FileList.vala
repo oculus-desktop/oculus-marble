@@ -1,0 +1,539 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Oculus Desktop Project
+ */
+
+namespace Marble {
+
+/** The items in a folder, or null if the item is not one. Called when a folder's row is shown */
+public delegate GLib.ListModel? FileChildrenFunc (FileItem item);
+
+/** What a column of a {@link Marble.FileList} says about an item */
+public delegate string FileTextFunc (FileItem item);
+
+/** A folder's items, or one blank one while it has none */
+private class ChildModel : GLib.Object, GLib.ListModel {
+    private GLib.ListModel source;
+    private PlaceholderItem placeholder = new PlaceholderItem ();
+    private uint count;
+
+    public ChildModel (GLib.ListModel source) {
+        this.source = source;
+        count = source.get_n_items ();
+        source.items_changed.connect (on_changed);
+    }
+
+    public override void dispose () {
+        source.items_changed.disconnect (on_changed);
+        base.dispose ();
+    }
+
+    private void on_changed (uint position, uint removed, uint added) {
+        var before = count;
+        count = source.get_n_items ();
+        if (before == 0 || count == 0) {
+            items_changed (0, uint.max (1, before), uint.max (1, count));
+        } else {
+            items_changed (position, removed, added);
+        }
+    }
+
+    public Type get_item_type () {
+        return typeof (FileItem);
+    }
+
+    public uint get_n_items () {
+        return uint.max (1, source.get_n_items ());
+    }
+
+    public Object? get_item (uint position) {
+        if (source.get_n_items () == 0) {
+            return position == 0 ? placeholder : null;
+        }
+        return source.get_item (position);
+    }
+}
+
+/** Makes the tree's child models. The tree holds it, so it must not hold the view */
+private class Children : GLib.Object {
+    private FileChildrenFunc func;
+
+    public Children (owned FileChildrenFunc func) {
+        this.func = (owned) func;
+    }
+
+    public GLib.ListModel? create (Object object) {
+        var item = (FileItem) object;
+        if (!(FileItemState.FOLDER in item.get_state ())) {
+            return null;
+        }
+        var model = func (item);
+        return model != null ? new ChildModel (model) : null;
+    }
+}
+
+/** The cell of a text column */
+private class TextCell : Gtk.Widget {
+    private Gtk.Label label = new Gtk.Label (null);
+    private weak ListColumn column;
+    private FileItem? item;
+
+    public TextCell (ListColumn column) {
+        this.column = column;
+        layout_manager = new Gtk.BinLayout ();
+        label.add_css_class ("filetext");
+        label.xalign = column.align_end ? 1 : 0;
+        label.ellipsize = Pango.EllipsizeMode.END;
+        // The column's width is set; the text does not add to it
+        label.max_width_chars = 1;
+        label.hexpand = true;
+        label.margin_start = 3;
+        label.set_parent (this);
+    }
+
+    public override void dispose () {
+        unbind ();
+        if (label != null) {
+            label.unparent ();
+            label = null;
+        }
+        base.dispose ();
+    }
+
+    public void bind (FileItem item) {
+        unbind ();
+        this.item = item;
+        item.changed.connect (refresh);
+        label.margin_end = column.margin_end;
+        refresh ();
+    }
+
+    public void unbind () {
+        if (item != null) {
+            item.changed.disconnect (refresh);
+            item = null;
+        }
+    }
+
+    private void refresh () {
+        label.label = (item is PlaceholderItem) ? "" : column.text_of (item);
+    }
+}
+
+/** A column of text beside the names */
+private class ListColumn : GLib.Object {
+    public Gtk.ColumnViewColumn column;
+    public bool align_end;
+    public int min_width;
+    public int margin_end = 15;
+    public int widest = 0;
+    private long longest = 0;
+    private FileTextFunc func;
+
+    public ListColumn (string title, owned FileTextFunc func, Gtk.Sorter? sorter, bool align_end, int min_width) {
+        this.func = (owned) func;
+        this.align_end = align_end;
+        this.min_width = min_width;
+        var factory = new Gtk.SignalListItemFactory ();
+        factory.setup.connect (on_setup);
+        factory.bind.connect (on_bind);
+        factory.unbind.connect (on_unbind);
+        column = new Gtk.ColumnViewColumn (title, factory) { sorter = sorter };
+    }
+
+    public string text_of (FileItem item) {
+        return func (item);
+    }
+
+    public void forget () {
+        widest = 0;
+        longest = 0;
+    }
+
+    /** Takes an item into account. Only texts about as long as the longest so far are worth measuring */
+    public void consider (FileItem item, Gtk.Widget widget) {
+        var text = func (item);
+        long length = text.char_count ();
+        if (length + 2 < longest) {
+            return;
+        }
+        longest = long.max (longest, length);
+        int width;
+        widget.create_pango_layout (text).get_pixel_size (out width, null);
+        widest = int.max (widest, width);
+    }
+
+    private void on_setup (Object object) {
+        ((Gtk.ListItem) object).child = new TextCell (this);
+    }
+
+    private void on_bind (Object object) {
+        var list_item = (Gtk.ListItem) object;
+        var row = (Gtk.TreeListRow) list_item.item;
+        ((TextCell) list_item.child).bind ((FileItem) row.item);
+    }
+
+    private void on_unbind (Object object) {
+        ((TextCell) ((Gtk.ListItem) object).child).unbind ();
+    }
+}
+
+/**
+ * The list view of a folder: rows with a name column, in which folders expand in place, and columns of text that the
+ * application adds. Clicking a column's title sorts by it; folders stay before files. The application supplies the
+ * items and their children, and does whatever touches files.
+ */
+public class FileList : FileRows {
+    private const int HEADER = 25;
+    private const int NAME_MIN = 180;
+    private const int INDENT = 15;
+
+    private Gtk.TreeListModel tree;
+    private Gtk.ColumnView view;
+    private Gtk.ColumnViewColumn name_column;
+    private Gtk.MultiSorter order = new Gtk.MultiSorter ();
+    private GenericArray<ListColumn> columns = new GenericArray<ListColumn> ();
+    private HashTable<Gtk.TreeListRow, Gtk.ListItem> rows = new HashTable<Gtk.TreeListRow, Gtk.ListItem> (null, null);
+    private bool setting_width = false;
+    /** The name column's width once the user has set it */
+    internal int name_width = 0;
+
+    /**
+     * @param root the folder's items
+     * @param name_sorter how names compare, or null for a comparison without regard to case
+     */
+    public FileList (GLib.ListModel root, owned FileChildrenFunc children, Gtk.Sorter? name_sorter = null,
+                     string name_title = "Filename") {
+        Object ();
+        var nodes = new Children ((owned) children);
+        tree = new Gtk.TreeListModel (root, false, false, nodes.create);
+
+        var factory = new Gtk.SignalListItemFactory ();
+        factory.setup.connect (on_setup);
+        factory.bind.connect (on_bind);
+        factory.unbind.connect (on_unbind);
+
+        var row_factory = new Gtk.SignalListItemFactory ();
+        row_factory.setup.connect (on_row_setup);
+
+        view = new Gtk.ColumnView (null) { reorderable = false, row_factory = row_factory };
+        name_column = new Gtk.ColumnViewColumn (name_title, factory) {
+            sorter = name_sorter ?? by_name (),
+            resizable = true,
+            fixed_width = NAME_MIN
+        };
+        view.append_column (name_column);
+        name_column.notify["fixed-width"].connect (on_name_width);
+
+        order.append (folders_first ());
+        order.append (view.sorter);
+        var sorted = new Gtk.SortListModel (tree, new Gtk.TreeListRowSorter (order));
+        var selection = new Gtk.MultiSelection (sorted);
+        watch_model (selection);
+        view.model = selection;
+        view.sort_by_column (name_column, Gtk.SortType.ASCENDING);
+
+        init_view (view);
+        spread_titles (view.get_first_child ());
+        tree.items_changed.connect (on_tree_changed);
+        on_tree_changed (0, 0, tree.get_n_items ());
+    }
+
+    static construct {
+        var display = Gdk.Display.get_default ();
+        if (display != null) {
+            var css = new Gtk.CssProvider ();
+            css.load_from_string (HEADER_CSS);
+            Gtk.StyleContext.add_provider_for_display (display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2);
+        }
+    }
+
+    // Granite says nothing about column views, so their headers get its colours here
+    private const string HEADER_CSS = """
+        .filerows columnview > header {
+            margin: 0; padding: 0; border: none; border-radius: 0;
+            background: var(--bg-level-2, @theme_bg_color);
+            box-shadow: 0 1px 3px alpha(black, 0.09);
+        }
+        .filerows columnview > header > button {
+            margin: 0; padding: 4px 7px 4px 7px; min-height: 15px; min-width: 0;
+            border: none; border-radius: 0; box-shadow: none; outline: none; transition: none;
+            border-left: none; border-bottom: 1px solid var(--border-color, @borders);
+            border-right: 1px solid var(--border-color, @borders);
+            background: none; color: color-mix(in srgb, var(--fg-color, @text_color) 80%, transparent);
+            font-weight: bold; line-height: normal; letter-spacing: 0;
+        }
+        .filerows columnview > header > button:hover, .filerows columnview > header > button:active {
+            background: none;
+        }
+        .filerows columnview > header > button > box, .filerows columnview > header > button:hover > box,
+        .filerows columnview > header > button:active > box {
+            color: inherit; font-size: inherit; font-weight: bold; border-spacing: 0; box-shadow: none;
+        }
+        .filerows columnview > header > button:dir(rtl) { border-right: none; border-left: 1px solid var(--border-color, @borders); }
+        .filerows columnview > header > button:last-child { border-right: none; border-left: none; }
+        .filerows columnview > header > button > box > label {
+            margin: 0; padding: 0; border: none; min-width: 0; min-height: 0;
+        }
+        .filerows columnview > header > button > box { margin: 0; padding: 0; border: none; min-height: 0; }
+        .filerows columnview > header > button sort-indicator {
+            min-width: 10px; min-height: 10px; margin: 0; padding: 0; -gtk-icon-size: 16px;
+        }
+        .filerows columnview > header > button sort-indicator.ascending {
+            -gtk-icon-source: -gtk-icontheme("pan-down-symbolic");
+        }
+        .filerows columnview > header > button sort-indicator.descending {
+            -gtk-icon-source: -gtk-icontheme("pan-up-symbolic");
+        }
+    """;
+
+    internal static Gtk.Sorter by_name () {
+        return new Gtk.CustomSorter ((a, b) => {
+            var first = ((FileItem) a).get_display_name ();
+            var second = ((FileItem) b).get_display_name ();
+            return strcmp (first.casefold (), second.casefold ());
+        });
+    }
+
+    internal static Gtk.Sorter folders_first () {
+        return new Gtk.CustomSorter ((a, b) => {
+            return (int) (FileItemState.FOLDER in ((FileItem) b).get_state ())
+                   - (int) (FileItemState.FOLDER in ((FileItem) a).get_state ());
+        });
+    }
+
+    /**
+     * Adds a column of text after the ones there are. It is as wide as its widest text, the last one with more room.
+     * A sorter compares two {@link Marble.FileItem}s; its ascending order is the one a first click gives.
+     */
+    public Gtk.ColumnViewColumn add_column (string title, owned FileTextFunc text, Gtk.Sorter? sorter = null,
+                                            bool align_end = false, int min_width = 0) {
+        var column = new ListColumn (title, (owned) text, sorter, align_end, min_width);
+        // The last column's text stays further from the edge
+        if (columns.length > 0) {
+            columns[columns.length - 1].margin_end = 3;
+        }
+        column.margin_end = 15;
+        columns.add (column);
+        view.append_column (column.column);
+        spread_titles (view.get_first_child ());
+        on_tree_changed (0, 1, tree.get_n_items ());
+        return column.column;
+    }
+
+    // The sort arrow belongs at a column's far end, which takes a title that fills the room before it
+    private void spread_titles (Gtk.Widget widget) {
+        var label = widget as Gtk.Label;
+        if (label != null) {
+            label.hexpand = true;
+            label.xalign = 0;
+            return;
+        }
+        for (var child = widget.get_first_child (); child != null; child = child.get_next_sibling ()) {
+            spread_titles (child);
+        }
+    }
+
+    /** Sorts by a column, as a click on its title does; null is the name column */
+    public void sort_by (Gtk.ColumnViewColumn? column, Gtk.SortType direction = Gtk.SortType.ASCENDING) {
+        view.sort_by_column (column ?? name_column, direction);
+    }
+
+    /** Sorts again, after items have changed in ways that move them */
+    public void resort () {
+        order.changed (Gtk.SorterChange.DIFFERENT);
+    }
+
+    public void set_expanded (FileItem item, bool expanded) {
+        var position = position_of (item);
+        if (position != uint.MAX) {
+            row_at (position).expanded = expanded;
+        }
+    }
+
+    private void on_tree_changed (uint position, uint removed, uint added) {
+        var n = tree.get_n_items ();
+        // What goes away may have been the widest; finding the next widest is not worth it in a large folder
+        if (removed > 0 && n < 5000) {
+            position = 0;
+            added = n;
+            for (uint c = 0; c < columns.length; c++) {
+                columns[c].forget ();
+            }
+        }
+        if (columns.length > 0) {
+            for (uint i = position; i < position + added && i < n; i++) {
+                var item = (FileItem) tree.get_row (i).item;
+                if (item is PlaceholderItem) {
+                    continue;
+                }
+                for (uint c = 0; c < columns.length; c++) {
+                    columns[c].consider (item, this);
+                }
+            }
+        }
+        queue_resize ();
+    }
+
+    private void on_name_width () {
+        if (!setting_width) {
+            name_width = int.max (NAME_MIN, name_column.fixed_width);
+            queue_resize ();
+        }
+    }
+
+    public override void size_allocate (int width, int height, int baseline) {
+        var widths = new int[columns.length];
+        var others = 0;
+        for (int i = 0; i < widths.length; i++) {
+            var column = columns[i];
+            var last = i == widths.length - 1;
+            widths[i] = int.max (column.min_width, column.widest + (last ? 30 : 6));
+            others += widths[i];
+        }
+        var name = name_width > 0 ? name_width : int.max (NAME_MIN, width - others);
+        if (widths.length > 0) {
+            widths[widths.length - 1] += int.max (0, width - others - name);
+        } else {
+            name = int.max (name, width);
+        }
+        setting_width = true;
+        if (name_column.fixed_width != name) {
+            name_column.fixed_width = name;
+        }
+        for (int i = 0; i < widths.length; i++) {
+            if (columns[i].column.fixed_width != widths[i]) {
+                columns[i].column.fixed_width = widths[i];
+            }
+        }
+        setting_width = false;
+        base.size_allocate (width, height, baseline);
+    }
+
+    internal override int header_height () {
+        // 25 with a line of 15; a larger font makes it taller
+        var height = view.get_first_child ().get_height ();
+        return height > 0 ? height : HEADER;
+    }
+
+    internal override int levels () {
+        return 5;
+    }
+
+    internal override void scroll_to (uint position) {
+        view.scroll_to (position, null, Gtk.ListScrollFlags.NONE, null);
+    }
+
+    internal override void release_view () {
+        tree.items_changed.disconnect (on_tree_changed);
+        name_column.notify["fixed-width"].disconnect (on_name_width);
+        view.model = null;
+        // The application's functions, which may well hold something that holds the view
+        for (uint i = 0; i < columns.length; i++) {
+            view.remove_column (columns[i].column);
+        }
+        columns.length = 0;
+    }
+
+    private Gtk.TreeListRow row_at (uint position) {
+        return (Gtk.TreeListRow) model.get_item (position);
+    }
+
+    internal override FileItem item_at (uint position) {
+        return (FileItem) row_at (position).item;
+    }
+
+    private void on_row_setup (Object object) {
+        var row = (Gtk.ColumnViewRow) object;
+        row.selectable = false;
+        row.activatable = false;
+    }
+
+    private void on_setup (Object object) {
+        var expander = new Gtk.TreeExpander () { child = new_cell (6, 46, 56), focusable = false };
+        ((Gtk.ListItem) object).child = expander;
+    }
+
+    private void on_bind (Object object) {
+        var list_item = (Gtk.ListItem) object;
+        var expander = (Gtk.TreeExpander) list_item.child;
+        var row = (Gtk.TreeListRow) list_item.item;
+        var item = (FileItem) row.item;
+        var cell = (FileCell) expander.child;
+        expander.list_row = row;
+        cell.set_open (row.expanded);
+        cell_bound (cell, list_item, item);
+        rows[row] = list_item;
+        row.notify["expanded"].connect (on_expanded);
+    }
+
+    private void on_unbind (Object object) {
+        var list_item = (Gtk.ListItem) object;
+        var expander = (Gtk.TreeExpander) list_item.child;
+        var row = expander.list_row;
+        if (row != null) {
+            row.notify["expanded"].disconnect (on_expanded);
+            rows.remove (row);
+        }
+        cell_unbound ((FileCell) expander.child, list_item);
+        expander.list_row = null;
+    }
+
+    private void on_expanded (Object object, ParamSpec property) {
+        var row = (Gtk.TreeListRow) object;
+        var list_item = rows[row];
+        var cell = list_item != null ? cell_of (list_item) : null;
+        if (cell != null) {
+            cell.set_open (row.expanded);
+        }
+    }
+
+    internal override bool is_expander (FileCell cell, Graphene.Point point) {
+        var expander = (Gtk.TreeExpander) cell.get_parent ();
+        if (expander.list_row == null || !expander.list_row.expandable) {
+            return false;
+        }
+        var before = get_direction () == Gtk.TextDirection.RTL ? point.x - cell.get_width () : -point.x;
+        return before > 0 && before <= INDENT + 1;
+    }
+
+    internal override void toggle_expanded (uint position) {
+        var row = row_at (position);
+        row.expanded = !row.expanded;
+    }
+
+    internal override void step (bool into) {
+        if (model.get_n_items () == 0) {
+            return;
+        }
+        if (model.get_selection ().is_empty ()) {
+            // The first folder
+            if (into && row_at (0).expandable) {
+                select (0);
+                row_at (0).expanded = true;
+            }
+            return;
+        }
+        var row = row_at (current);
+        if (into) {
+            if (row.expandable) {
+                row.expanded = true;
+            }
+        } else if (row.expanded) {
+            row.expanded = false;
+        } else {
+            var parent = row.get_parent ();
+            if (parent != null) {
+                for (uint i = 0; i < model.get_n_items (); i++) {
+                    if (model.get_item (i) == parent) {
+                        move_cursor ((int) i, false);
+                        parent.expanded = false;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+}

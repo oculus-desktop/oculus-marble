@@ -77,16 +77,21 @@ private class Fixture {
         spin ();
     }
 
-    private void on_activated (uint position, bool new_tab) {
-        log += "open %u %s;".printf (position, new_tab.to_string ());
+    public int position_of (Marble.FileItem? item) {
+        uint position = 0;
+        return item != null && store.find (item, out position) ? (int) position : -1;
     }
 
-    private void on_menu (int position) {
-        log += "menu %d;".printf (position);
+    private void on_activated (Marble.FileItem item, bool new_tab) {
+        log += "open %d %s;".printf (position_of (item), new_tab.to_string ());
     }
 
-    private void on_middle (uint position) {
-        log += "middle %u;".printf (position);
+    private void on_menu (Marble.FileItem? item) {
+        log += "menu %d;".printf (position_of (item));
+    }
+
+    private void on_middle (Marble.FileItem item) {
+        log += "middle %d;".printf (position_of (item));
     }
 
     private void on_typed (string text) {
@@ -306,11 +311,11 @@ private void test_hits () {
     int position;
     var folder = f.bounds (0);
     float x = folder.origin.x, y = folder.origin.y;
-    assert_true (f.grid.hit_test (x + 60, y + 40, out position) == Marble.FileGridHit.ICON);
-    assert_true (f.grid.hit_test (x + 60, y + 90, out position) == Marble.FileGridHit.NAME);
-    assert_true (f.grid.hit_test (x + 20, y + 15, out position) == Marble.FileGridHit.HELPER);
-    assert_true (f.grid.hit_test (x + 3, y + 50, out position) == Marble.FileGridHit.CELL);
-    assert_true (f.grid.hit_test (x + 125, y + 50, out position) == Marble.FileGridHit.BLANK);
+    assert_true (f.grid.hit_test (x + 60, y + 40, out position) == Marble.FileHit.ICON);
+    assert_true (f.grid.hit_test (x + 60, y + 90, out position) == Marble.FileHit.NAME);
+    assert_true (f.grid.hit_test (x + 20, y + 15, out position) == Marble.FileHit.HELPER);
+    assert_true (f.grid.hit_test (x + 3, y + 50, out position) == Marble.FileHit.CELL);
+    assert_true (f.grid.hit_test (x + 125, y + 50, out position) == Marble.FileHit.BLANK);
     assert_cmpint (position, CompareOperator.EQ, -1);
 
     f.grid.on_motion (x + 60, y + 40);
@@ -446,12 +451,13 @@ private Gdk.ContentProvider? carry () {
     return new Gdk.ContentProvider.for_value ("files");
 }
 
-private Gdk.DragAction allow_folders (int position) {
+private Gdk.DragAction allow_folders (Marble.FileItem? item) {
+    var position = f.position_of (item);
     return position >= 0 && position < 4 ? Gdk.DragAction.MOVE : 0;
 }
 
-private bool take (int position, Value value) {
-    f.log += "drop %d %s;".printf (position, value.get_string ());
+private bool take (Marble.FileItem? item, Value value) {
+    f.log += "drop %d %s;".printf (f.position_of (item), value.get_string ());
     return true;
 }
 
@@ -478,27 +484,44 @@ private void test_drag_and_drop () {
     assert_cmpstr (f.log, CompareOperator.EQ, "drop 1 x;");
 }
 
-private void give_editor (uint position, Marble.FileCell cell) {
-    cell.set_editor (new Gtk.Text ());
+private void on_renamed (Marble.FileItem item, string name) {
+    f.log += "rename %d %s;".printf (f.position_of (item), name);
 }
 
 private void test_rename () {
-    f.grid.rename_requested.connect (give_editor);
+    f.grid.renamed.connect (on_renamed);
     f.grid.key (Gdk.Key.F2, 0);
+    assert_null (f.grid.editor);
     f.grid.select (6);
     f.grid.key (Gdk.Key.F2, 0);
     f.spin ();
     var cell = f.grid.get_cell (6);
     assert_true (cell.has_css_class ("renaming"));
-    var rect = cell.get_editor_rect ();
-    assert_cmpint ((int) rect.origin.y, CompareOperator.EQ, 74);
+    assert_cmpint ((int) cell.get_editor_rect ().origin.y, CompareOperator.EQ, 74);
+    assert_cmpstr (f.grid.editor.text, CompareOperator.EQ, "item 06");
     // Keys and clicks in the field are its own
     assert_false (f.grid.on_key (Gdk.Key.Right, 0, 0));
     f.click (6, 60, 90);
     assert_cmpstr (f.selected (), CompareOperator.EQ, "6");
-    cell.set_editor (new Gtk.Text ());
-    cell.set_editor (null);
+    assert_nonnull (f.grid.editor);
+    f.grid.editor.cancel ();
     assert_false (cell.has_css_class ("renaming"));
+
+    f.grid.rename_selected ();
+    f.grid.editor.commit ();
+    f.grid.rename_selected ();
+    var view = (Gtk.TextView) ((Gtk.ScrolledWindow) f.grid.editor.get_first_child ()).child;
+    view.buffer.text = "new name";
+    // A press elsewhere gives the name
+    f.click (8, 60, 40);
+    assert_cmpstr (f.log, CompareOperator.EQ, "rename 6 new name;");
+    assert_null (f.grid.editor);
+
+    // Items that go away take their field with them
+    f.grid.rename_selected ();
+    f.store.splice (8, 1, {});
+    f.spin ();
+    assert_null (f.grid.editor);
 }
 
 private void test_model_and_direction () {

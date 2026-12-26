@@ -1,0 +1,82 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Oculus Desktop Project
+ */
+
+namespace Marble {
+
+/** What is at a point of a {@link Marble.FileView} */
+public enum FileHit {
+    /** Between items, in a margin or after the last item */
+    BLANK,
+    /** A grid cell, but none of the parts below */
+    CELL,
+    ICON,
+    /** The name: of a folder in the grid (which opens with one click), of any item in a row */
+    NAME,
+    /** The check mark that adds to and takes from the selection */
+    HELPER,
+    /** The part of a row beside the item itself */
+    ROW,
+    /** The triangle that expands a folder in a list */
+    EXPANDER
+}
+
+/**
+ * What the views of a folder ({@link Marble.FileGrid}, {@link Marble.FileList}, {@link Marble.FileColumns}) have in
+ * common, so that an application can treat them alike. The application does whatever touches files.
+ */
+public interface FileView : Gtk.Widget {
+    /** An item is to be opened */
+    public signal void activated (FileItem item, bool new_tab);
+    /** A menu is wanted at a point of the view; item is null for the folder's own menu */
+    public signal void context_menu_requested (FileItem? item, double x, double y);
+    public signal void middle_clicked (FileItem item);
+    /** Printable text was typed: for the application's search */
+    public signal void characters_typed (string text);
+    /** The user gave an item a new name. The application renames the file and updates its model */
+    public signal void renamed (FileItem item, string new_name);
+    /** The selected items are being dragged: return what they carry, or null for no drag */
+    public signal Gdk.ContentProvider? drag_requested ();
+    /** What a drop here would do; item is null over blank space */
+    public signal Gdk.DragAction drop_hover (FileItem? item);
+    public signal bool dropped (FileItem? item, Value value);
+
+    /** From 0 (smallest) */
+    public abstract int zoom_level { get; set; }
+
+    public abstract void zoom_reset ();
+    public abstract FileItem[] get_selected_items ();
+    /** Selects an item, or adds it to the selection, and puts the keyboard there */
+    public abstract void select_item (FileItem item, bool only = true);
+    public abstract void select_all ();
+    public abstract void unselect_all ();
+    /** Scrolls as little as needed to show the item */
+    public abstract void reveal_item (FileItem item);
+    /** Renames the item the keyboard is on, in place */
+    public abstract void rename_selected ();
+    /** The types a drop may carry. Until this is called, nothing can be dropped */
+    public abstract void set_drop_types (Type[] types);
+
+    public void zoom_in () {
+        zoom_level++;
+    }
+
+    public void zoom_out () {
+        zoom_level--;
+    }
+}
+
+/** The rubberband, drawn by the theme */
+private class Rubberband : Gtk.Widget {
+    class construct {
+        set_css_name ("rubberband");
+    }
+
+    construct {
+        can_target = false;
+        visible = false;
+    }
+}
+
+}

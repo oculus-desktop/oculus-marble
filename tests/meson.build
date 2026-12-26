@@ -144,11 +144,11 @@ foreach major : get_option('granite')
          meson.project_build_root() / 'core', meson.project_build_root() / (major == '6' ? 'gtk3' : 'gtk4')], timeout: 60)
 endforeach
 
-# A folder in the icon view, for comparison shots
+# A folder in each file view, for comparison shots
 if get_option('examples') and get_option('granite').contains('9')
     executable(
-        'file-grid-example',
-        'FileGridExample.vala',
+        'file-view-example',
+        'FileViewExample.vala',
         dependencies: [marble9_dep],
         vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1',
                     '--vapidir', meson.project_build_root() / 'gtk4', '--pkg', 'marble-9'],

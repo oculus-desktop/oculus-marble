@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Pixel comparison of Marble.FileGrid with a reference build of a file manager, on a private headless mutter.
+"""Pixel comparison of the Marble file views with a reference build of a file manager, on a private headless mutter.
 
-  file-grid-shots.py HARNESS REFERENCE_PREFIX OURS_PREFIX OUT [--only NAME ...]
+  file-view-shots.py HARNESS REFERENCE_PREFIX OURS_PREFIX OUT [--only NAME ...]
 
-HARNESS holds shoot.py and seed.py. OURS_PREFIX has bin/com.oculusdesktop.files running tests/file-grid-example.
+HARNESS holds shoot.py and seed.py. OURS_PREFIX has bin/com.oculusdesktop.files running tests/file-view-example.
 Writes OUT/<scheme>/{reference,ours}/<state>.png (the 808×600 view), OUT/<scheme>-<state>.png (reference, ours,
 difference) for states that differ, and OUT/report.md.
 """
@@ -42,6 +42,58 @@ def states():
     yield "rtl", {"steps": [("key", "ctrl+a")], "rtl": True}
 
 
+# Rows of the list start under its header; rows of a column at the top
+def row(n, header=25):
+    return 140 + header + 38 * n + 19
+
+
+def rows_states(view):
+    head = 25 if view == "list" else 0
+    name = 415 if view == "list" else 400
+    folder, travel, file = (name, row(1, head)), (name, row(2, head)), (name, row(6, head))
+    empty_space = (560 if view == "columns" else 700, 700)
+    away = ("move", 1270, 790)
+    levels = {"list": 5, "columns": 4}[view]
+    for level in range(levels):
+        keys = ["ctrl+minus"] * (2 - level) if level < 2 else ["ctrl+plus"] * (level - 2)
+        yield "zoom%d" % level, {"steps": [("key", k) for k in keys]}
+    yield "selected", {"steps": [("click",) + file]}
+    yield "selected-away", {"steps": [("click",) + file, away]}
+    yield "multiple", {"steps": [("key", "ctrl+a"), away]}
+    yield "hover", {"steps": [("move",) + file]}
+    yield "hover-folder", {"steps": [("move",) + folder]}
+    yield "hidden", {"steps": [("key", "ctrl+h")]}
+    yield "cut", {"steps": [("click",) + file, ("key", "ctrl+x"), ("key", "escape"), away],
+                  "extra": "--cut=Itinerary.txt"}
+    yield "shift-range", {"steps": [("click",) + file, ("key", "shift+down", "shift+down"), away]}
+    yield "rename", {"steps": [("click",) + file, ("key", "f2"), away]}
+    yield "rubberband", {"steps": [("band", empty_space, (name - 20, row(5, head)))]}
+    yield "pictures", {"path": "Pictures"}
+    yield "rtl", {"steps": [("key", "ctrl+a")], "rtl": True}
+    if view == "list":
+        triangle = 332 + 8
+        yield "expanded", {"steps": [("click", triangle, row(2)), ("click", triangle + 15, row(3)), away]}
+        yield "expanded-empty", {"steps": [("click", triangle, row(0)), away]}
+        yield "sort-name-up", {"steps": [("click", 500, 152), away]}
+        yield "sort-size", {"steps": [("click", 847, 152), away]}
+    else:
+        yield "open-folder", {"steps": [("click",) + travel, away]}
+        yield "open-two", {"steps": [("click",) + travel, ("click", name + 277, row(0, 0)), away]}
+        yield "open-empty", {"steps": [("click", name, row(0, 0)), away]}
+        yield "open-file", {"steps": [("click",) + file, away]}
+
+
+def all_states(views):
+    for view in views:
+        if view == "grid":
+            for name, state in states():
+                yield view, name, state
+        else:
+            for name, state in rows_states(view):
+                state["view"] = {"list": "list", "columns": "miller_columns"}[view]
+                yield view, view + "-" + name, state
+
+
 def serve(options):
     sys.path.insert(0, options.harness)
     import shoot
@@ -53,14 +105,14 @@ def serve(options):
     screen = shoot.Screen(runtime)
     scheme = options.scheme
     try:
-        for name, state in states():
+        for view, name, state in all_states(options.views):
             if options.only and name not in options.only:
                 continue
             for who, prefix in (("reference", options.reference), ("ours", options.ours)):
                 # A Hebrew interface cannot be asked of the reference here
                 if state.get("rtl") and who == "reference":
                     continue
-                os.environ["EXTRA"] = state.get("extra", "")
+                os.environ["EXTRA"] = ("--view=%s " % view) + state.get("extra", "")
                 if state.get("rtl"):
                     os.environ["RTL"] = "1"
                 else:
@@ -116,7 +168,8 @@ def report(out):
             if not os.path.exists(ref):
                 continue
             a, b = Image.open(ref).convert("RGB"), Image.open(folder + "/" + file).convert("RGB")
-            if "all" in file or file.startswith("rubberband") or file.startswith(("shift", "keyboard", "rename")) or "selected" in file:
+            if any(part in file for part in ("all", "rubberband", "shift", "keyboard", "rename", "selected", "multiple",
+                                            "open-")):
                 a.paste(b.crop(NOTE), NOTE)
             r, g, bl = ImageChops.difference(a, b).split()
             worst = ImageChops.lighter(ImageChops.lighter(r, g), bl)
@@ -142,6 +195,7 @@ def main():
     for name in ("harness", "reference", "ours", "out"):
         parser.add_argument(name)
     parser.add_argument("--only", nargs="*")
+    parser.add_argument("--views", nargs="*", default=["grid", "list", "columns"])
     parser.add_argument("--schemes", nargs="*", default=["light", "dark"])
     parser.add_argument("--scheme", help=argparse.SUPPRESS)
     options = parser.parse_args()

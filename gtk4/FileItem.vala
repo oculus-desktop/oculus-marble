@@ -6,7 +6,7 @@
 namespace Marble {
 
 /**
- * How an item looks in a {@link Marble.FileGrid}.
+ * How an item looks in a {@link Marble.FileView}.
  */
 [Flags]
 public enum FileItemState {
@@ -26,7 +26,7 @@ public enum FileItemState {
 }
 
 /**
- * One file or folder, as {@link Marble.FileGrid} shows it. The application's model holds these; Marble does nothing with
+ * One file or folder, as a {@link Marble.FileView} shows it. The application's model holds these; Marble does nothing with
  * the file system itself. Emit {@link changed} when anything the item returns is different.
  */
 public interface FileItem : GLib.Object {
@@ -37,6 +37,11 @@ public interface FileItem : GLib.Object {
 
     /** The theme icon for the folder or file type */
     public abstract GLib.Icon get_icon ();
+
+    /** The icon of a folder that is expanded in a list */
+    public virtual GLib.Icon get_open_icon () {
+        return get_icon ();
+    }
 
     /** A thumbnail for an icon box of `size` logical pixels, or null to show the icon */
     public virtual Gdk.Paintable? get_thumbnail (int size, int scale) {

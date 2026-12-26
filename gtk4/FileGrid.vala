@@ -5,55 +5,15 @@
 
 namespace Marble {
 
-/** What is at a point of a {@link Marble.FileGrid} */
-public enum FileGridHit {
-    /** Between cells, in a margin or after the last item */
-    BLANK,
-    /** A cell, but none of the parts below */
-    CELL,
-    ICON,
-    /** The name of a folder, which opens with one click */
-    NAME,
-    /** The check mark that adds to and takes from the selection */
-    HELPER
-}
-
-/** The rubberband, drawn by the theme */
-private class Rubberband : Gtk.Widget {
-    class construct {
-        set_css_name ("rubberband");
-    }
-
-    construct {
-        can_target = false;
-        visible = false;
-    }
-}
-
 /**
  * The icon view of a folder: a {@link Gtk.GridView} of {@link Marble.FileCell}s with a file manager's selection, pointer
  * and keyboard behaviour. The application supplies the selection model, whose items are {@link Marble.FileItem}s, and
  * does whatever touches files: opening, menus, renaming, dropping.
  */
-public class FileGrid : Gtk.Widget {
+public class FileGrid : Gtk.Widget, FileView {
     private const int DEFAULT_LEVEL = 1;
     /** How far inside a cell the rubberband has to reach to take it */
     private const int BAND_INSET = 6;
-
-    /** An item is to be opened */
-    public signal void activated (uint position, bool new_tab);
-    /** A menu is wanted at a point of the grid; position is -1 for the folder's own menu */
-    public signal void context_menu_requested (int position, double x, double y);
-    public signal void middle_clicked (uint position);
-    /** Printable text was typed: for the application's search */
-    public signal void characters_typed (string text);
-    /** Give the cell a text field with {@link Marble.FileCell.set_editor} */
-    public signal void rename_requested (uint position, FileCell cell);
-    /** The selected items are being dragged: return what they carry, or null for no drag */
-    public signal Gdk.ContentProvider? drag_requested ();
-    /** What a drop here would do; position is -1 over blank space */
-    public signal Gdk.DragAction drop_hover (int position);
-    public signal bool dropped (int position, Value value);
 
     public Gtk.SelectionModel model { get; construct; }
 
@@ -93,7 +53,7 @@ public class FileGrid : Gtk.Widget {
     internal uint anchor = 0;
 
     private int press_position = -1;
-    private FileGridHit press_hit = FileGridHit.BLANK;
+    private FileHit press_hit = FileHit.BLANK;
     private bool press_done = true;
 
     private bool banding = false;
@@ -105,6 +65,8 @@ public class FileGrid : Gtk.Widget {
     private Gtk.Bitset band_before;
     private Gtk.Bitset band_covered;
     private uint scroll_tick = 0;
+    internal EditableLabel? editor;
+    private FileCell? renaming;
     private uint reveal_tick = 0;
     private uint fade = 0;
     private uint reveal_position = 0;
@@ -162,7 +124,7 @@ public class FileGrid : Gtk.Widget {
             border-radius: var(--control-radius, 0.25rem);
         }
         filecell { border-radius: 0.25rem; color: var(--fg-color, @text_color); }
-        filecell.selected { background-color: color-mix(in srgb, var(--fg-color, @text_color) 15%, transparent); }
+        filegrid filecell.selected { background-color: color-mix(in srgb, var(--fg-color, @text_color) 15%, transparent); }
         filegrid:focus-within filecell.selected:not(.renaming) {
             background-color: var(--selected-bg-color, @selected_bg_color);
         }
@@ -193,6 +155,8 @@ public class FileGrid : Gtk.Widget {
         factory.unbind.connect (on_unbind);
         factory.teardown.connect (on_teardown);
 
+        // Before the list hears of it, so that a rename field leaves while its cell is still there
+        model.items_changed.connect (on_items_leaving);
         grid = new Gtk.GridView (model, factory);
         grid.min_columns = 1;
         grid.max_columns = 1;
@@ -254,10 +218,12 @@ public class FileGrid : Gtk.Widget {
     }
 
     public override void dispose () {
+        finish_rename (false);
         stop_band ();
         stop_reveal ();
         if (scrolled != null) {
             model.items_changed.disconnect (on_items_changed);
+            model.items_changed.disconnect (on_items_leaving);
             scrolled.vadjustment.changed.disconnect (on_adjustment_changed);
             scrolled.vadjustment.value_changed.disconnect (on_scrolled);
             grid.model = null;
@@ -274,12 +240,39 @@ public class FileGrid : Gtk.Widget {
         drop_target.set_gtypes (types);
     }
 
-    public void zoom_in () {
-        zoom_level++;
+    public FileItem[] get_selected_items () {
+        FileItem[] items = {};
+        foreach (var position in get_selected ()) {
+            items += item_at (position);
+        }
+        return items;
     }
 
-    public void zoom_out () {
-        zoom_level--;
+    public void select_item (FileItem item, bool only = true) {
+        select (position_of (item), only);
+    }
+
+    public void reveal_item (FileItem item) {
+        reveal (position_of (item));
+    }
+
+    public void rename_selected () {
+        if (current < model.get_n_items () && model.is_selected (current)) {
+            start_rename (current);
+        }
+    }
+
+    private FileItem item_at (uint position) {
+        return (FileItem) model.get_item (position);
+    }
+
+    private uint position_of (FileItem item) {
+        for (uint i = 0; i < model.get_n_items (); i++) {
+            if (model.get_item (i) == item) {
+                return i;
+            }
+        }
+        return uint.MAX;
     }
 
     public void zoom_reset () {
@@ -344,6 +337,12 @@ public class FileGrid : Gtk.Widget {
     }
 
     // Tick callbacks hold the grid, so none may outlive its place in a window
+    // A view that goes from sight gives up its rename field, before the window takes the keyboard from it
+    public override void unmap () {
+        finish_rename (false);
+        base.unmap ();
+    }
+
     public override void unrealize () {
         stop_band ();
         stop_reveal ();
@@ -365,14 +364,56 @@ public class FileGrid : Gtk.Widget {
 
     public void start_rename (uint position) {
         var cell = cell_at (position);
-        if (cell != null) {
-            select (position);
-            rename_requested (position, cell);
+        if (cell == null) {
+            return;
+        }
+        select (position);
+        finish_rename (false);
+        editor = new EditableLabel (cell.item.get_display_name (), true);
+        renaming = cell;
+        editor.committed.connect (on_committed);
+        editor.cancelled.connect (on_cancelled);
+        cell.set_editor (editor);
+        editor.start (is_folder (cell));
+    }
+
+    private void on_committed (string name) {
+        var item = renaming.item;
+        finish_rename (true);
+        if (item != null && name != "" && name != item.get_display_name ()) {
+            renamed (item, name);
         }
     }
 
+    private void on_cancelled () {
+        finish_rename (true);
+    }
+
+    /** Takes the rename field away, and gives the view the keyboard back if it had it */
+    private void finish_rename (bool refocus) {
+        if (editor == null) {
+            return;
+        }
+        var field = editor;
+        var cell = renaming;
+        editor = null;
+        renaming = null;
+        field.committed.disconnect (on_committed);
+        field.cancelled.disconnect (on_cancelled);
+        var root = get_root ();
+        var focus = root != null ? root.get_focus () : null;
+        var had = focus != null && focus.is_ancestor (field);
+        // The window is not left holding a focus widget that goes
+        if (had && refocus) {
+            grid.grab_focus ();
+        } else if (had) {
+            root.set_focus (null);
+        }
+        cell.set_editor (null);
+    }
+
     /** What is at a point of the grid; position is -1 for blank space */
-    public FileGridHit hit_test (double x, double y, out int position) {
+    public FileHit hit_test (double x, double y, out int position) {
         position = -1;
         for (uint i = 0; i < cells.length; i++) {
             var cell = cells[i];
@@ -386,14 +427,14 @@ public class FileGrid : Gtk.Widget {
             }
             position = (int) list_items[cell].position;
             if (cell.get_helper_rect ().contains_point (point)) {
-                return FileGridHit.HELPER;
+                return FileHit.HELPER;
             }
             if (is_folder (cell) && cell.get_name_rect ().contains_point (point)) {
-                return FileGridHit.NAME;
+                return FileHit.NAME;
             }
-            return cell.get_icon_rect ().contains_point (point) ? FileGridHit.ICON : FileGridHit.CELL;
+            return cell.get_icon_rect ().contains_point (point) ? FileHit.ICON : FileHit.CELL;
         }
-        return FileGridHit.BLANK;
+        return FileHit.BLANK;
     }
 
     private static bool is_folder (FileCell cell) {
@@ -435,6 +476,9 @@ public class FileGrid : Gtk.Widget {
 
     private void on_unbind (Object object) {
         var cell = (FileCell) ((Gtk.ListItem) object).child;
+        if (cell == renaming) {
+            finish_rename (false);
+        }
         cell.set_editor (null);
         cell.unbind ();
         cells.remove (cell);
@@ -467,6 +511,12 @@ public class FileGrid : Gtk.Widget {
         }
         if (cell.margin_bottom != bottom) {
             cell.margin_bottom = bottom;
+        }
+    }
+
+    private void on_items_leaving () {
+        if (editor != null && position_of (renaming.item) == uint.MAX) {
+            finish_rename (true);
         }
     }
 
@@ -582,6 +632,10 @@ public class FileGrid : Gtk.Widget {
         if (cell != null && cell.has_css_class ("renaming") && cell.get_editor_rect ().contains_point (local (cell, x, y))) {
             return;
         }
+        // A press anywhere else gives the new name
+        if (editor != null) {
+            editor.commit ();
+        }
         grab_view ();
 
         var control = Gdk.ModifierType.CONTROL_MASK in modifiers;
@@ -593,16 +647,16 @@ public class FileGrid : Gtk.Widget {
             } else if (!model.is_selected (position)) {
                 select (position);
             }
-            context_menu_requested (position, x, y);
+            context_menu_requested (position < 0 ? null : item_at (position), x, y);
         } else if (button == Gdk.BUTTON_MIDDLE) {
-            if (hit == FileGridHit.NAME) {
-                middle_clicked (position);
+            if (hit == FileHit.NAME) {
+                middle_clicked (item_at (position));
             }
         } else if (button != Gdk.BUTTON_PRIMARY) {
             return;
         } else if (position < 0) {
             start_band (x, y, control);
-        } else if (hit == FileGridHit.HELPER || control) {
+        } else if (hit == FileHit.HELPER || control) {
             current = position;
             if (model.is_selected (position)) {
                 model.unselect_item (position);
@@ -613,12 +667,12 @@ public class FileGrid : Gtk.Widget {
             select_range (position);
         } else if (n_press == 2) {
             // A folder's name has already opened it
-            if (hit != FileGridHit.NAME) {
-                activated (position, false);
+            if (hit != FileHit.NAME) {
+                activated (item_at (position), false);
             }
         } else {
             press_done = false;
-            if (!model.is_selected (position) && hit != FileGridHit.NAME) {
+            if (!model.is_selected (position) && hit != FileHit.NAME) {
                 select (position);
             }
         }
@@ -632,8 +686,8 @@ public class FileGrid : Gtk.Widget {
         press_done = true;
         int position;
         var hit = hit_test (x, y, out position);
-        if (position == press_position && hit == FileGridHit.NAME && press_hit == FileGridHit.NAME) {
-            activated (position, false);
+        if (position == press_position && hit == FileHit.NAME && press_hit == FileHit.NAME) {
+            activated (item_at (position), false);
         }
     }
 
@@ -656,7 +710,7 @@ public class FileGrid : Gtk.Widget {
         int position;
         var hit = hit_test (x, y, out position);
         string? name = null;
-        if (position >= 0 && hit != FileGridHit.HELPER) {
+        if (position >= 0 && hit != FileHit.HELPER) {
             var cell = cell_at (position);
             var bottom = cell.get_name_rect ();
             if (is_folder (cell) && local (cell, x, y).y < bottom.origin.y + bottom.size.height) {
@@ -669,7 +723,7 @@ public class FileGrid : Gtk.Widget {
     internal Gdk.ContentProvider? on_drag_prepare (Gtk.DragSource source, double x, double y) {
         int position;
         var hit = hit_test (x, y, out position);
-        if (position < 0 || hit == FileGridHit.HELPER) {
+        if (position < 0 || hit == FileHit.HELPER) {
             return null;
         }
         if (!model.is_selected (position)) {
@@ -690,7 +744,7 @@ public class FileGrid : Gtk.Widget {
     internal Gdk.DragAction on_drop_motion (double x, double y) {
         int position;
         hit_test (x, y, out position);
-        var action = drop_hover (position);
+        var action = drop_hover (position < 0 ? null : item_at (position));
         show_drop (action != 0 ? position : -1);
         return action;
     }
@@ -719,7 +773,7 @@ public class FileGrid : Gtk.Widget {
         int position;
         hit_test (x, y, out position);
         show_drop (-1);
-        return dropped (position, value);
+        return dropped (position < 0 ? null : item_at (position), value);
     }
 
     // The rubberband. Its start is kept in content coordinates, so that it stays put while the view scrolls
@@ -923,7 +977,7 @@ public class FileGrid : Gtk.Widget {
             case Gdk.Key.Return:
             case Gdk.Key.KP_Enter:
                 if (n > 0 && model.is_selected (current)) {
-                    activated (current, false);
+                    activated (item_at (current), false);
                 }
                 return true;
             case Gdk.Key.space:
@@ -953,8 +1007,8 @@ public class FileGrid : Gtk.Widget {
     /** Space opens in a new tab if it is a folder */
     private void activate_cursor () {
         if (current < model.get_n_items () && model.is_selected (current)) {
-            var item = (FileItem) model.get_item (current);
-            activated (current, FileItemState.FOLDER in item.get_state ());
+            var item = item_at (current);
+            activated (item, FileItemState.FOLDER in item.get_state ());
         }
     }
 
@@ -965,7 +1019,7 @@ public class FileGrid : Gtk.Widget {
         if (cell != null) {
             cell.compute_bounds (this, out bounds);
         }
-        context_menu_requested (position, bounds.origin.x + bounds.size.width / 2,
+        context_menu_requested (position < 0 ? null : item_at (position), bounds.origin.x + bounds.size.width / 2,
                                 bounds.origin.y + bounds.size.height / 2);
     }
 

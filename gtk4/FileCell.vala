@@ -40,6 +40,11 @@ internal struct FileMetrics {
         return helper == 16 ? icon_x - 4 : int.max (MARGIN, icon_x - 12);
     }
 
+    /** A row of a list or column view, for an icon size. There "icon_x" is from the cell's start */
+    public static FileMetrics for_row (int icon) {
+        return { icon, 0, 0, 6, 0, 0, 0, icon >= 64 ? 24 : 16 };
+    }
+
     public Graphene.Rect helper_rect (bool rtl) {
         var x = rtl ? cell - helper_x () - helper : helper_x ();
         return { { x, MARGIN }, { helper, helper } };
@@ -64,6 +69,7 @@ private class FileIcon : Gtk.Widget {
 
     private FileItem? item;
     private int size = 64;
+    public bool open;
 
     class construct {
         set_css_name ("fileicon");
@@ -93,7 +99,7 @@ private class FileIcon : Gtk.Widget {
         var thumbnail = item.get_thumbnail (size, scale_factor);
         if (thumbnail == null) {
             var theme = Gtk.IconTheme.get_for_display (get_display ());
-            thumbnail = theme.lookup_by_gicon (item.get_icon (), size, scale_factor, get_direction (), 0);
+            thumbnail = theme.lookup_by_gicon (open ? item.get_open_icon () : item.get_icon (), size, scale_factor, get_direction (), 0);
             thumbnail.snapshot (snapshot, size, size);
         } else {
             // Fitted to the box, never enlarged
@@ -155,7 +161,7 @@ private class FileIcon : Gtk.Widget {
 }
 
 /**
- * One cell of a {@link Marble.FileGrid}: icon, name, emblems and the selection check mark.
+ * One item of a {@link Marble.FileView}: a cell of the grid, or the name part of a row. It is made of an icon, name, emblems and the selection check mark.
  *
  * The parts are ordinary widgets; the cell places them itself, as their positions are fixed for each zoom level and
  * overlap one another, which no stock container can say.
@@ -204,6 +210,37 @@ public class FileCell : Gtk.Widget {
         icon.set_parent (this);
         label.set_parent (this);
         helper.set_parent (this);
+    }
+
+    /** Whether this is the name part of a row, not a cell of the grid */
+    public bool row { get; private set; }
+    /** How far short of the cell's end a row's rename field stops, and how far after the icon it starts */
+    internal int editor_end = 46;
+    internal int editor_start = 6;
+    internal bool placeholder { get; private set; }
+
+    public FileCell.in_row () {
+        row = true;
+        add_css_class ("row");
+        halign = Gtk.Align.FILL;
+        hexpand = true;
+        metrics = FileMetrics.for_row (32);
+        label.wrap = false;
+        label.lines = -1;
+        label.justify = Gtk.Justification.LEFT;
+        label.xalign = 0;
+    }
+
+    /** Whether the row's folder is expanded */
+    public void set_open (bool open) {
+        icon.open = open;
+        icon.queue_draw ();
+    }
+
+    internal void set_row_icon (int size) {
+        metrics = FileMetrics.for_row (size);
+        helper.pixel_size = metrics.helper;
+        refresh ();
     }
 
     public override void dispose () {
@@ -259,23 +296,61 @@ public class FileCell : Gtk.Widget {
 
     /** The rename field's rectangle, in the cell */
     public Graphene.Rect get_editor_rect () {
+        if (row) {
+            var x = metrics.icon_x + metrics.icon + editor_start;
+            return mirror ({ { x, 1 }, { int.max (20, get_width () - editor_end - x), get_height () - 2 } });
+        }
         return metrics.editor_rect (get_height ());
     }
 
     /** From the icon box to the bottom of the last line of the name, in the cell */
     public Graphene.Rect get_name_rect () {
+        if (row) {
+            // As far as the text goes
+            int width;
+            label.get_layout ().get_pixel_size (out width, null);
+            width = int.min (width, label.get_width ());
+            var x = metrics.icon_x + metrics.icon + name_gap ();
+            return mirror ({ { x, 0 }, { width, get_height () } });
+        }
         var top = FileMetrics.ICON_Y + metrics.icon + 2;
         var bottom = metrics.text_y + label.get_height ();
         return { { FileMetrics.MARGIN, top }, { metrics.cell - 2 * FileMetrics.MARGIN, bottom - top } };
     }
 
     public Graphene.Rect get_icon_rect () {
+        if (row) {
+            return mirror ({ { metrics.icon_x, ROW_PAD }, { metrics.icon, metrics.icon } });
+        }
         return { { metrics.icon_x, FileMetrics.ICON_Y }, { metrics.icon, metrics.icon } };
     }
 
     public Graphene.Rect get_helper_rect () {
+        if (row) {
+            var big = metrics.helper == 24;
+            return mirror ({ { big ? 1 : 2, 1 }, { metrics.helper, metrics.helper } });
+        }
         return metrics.helper_rect (get_direction () == Gtk.TextDirection.RTL);
     }
+
+    private const int ROW_PAD = 3;
+    /** From the icon to the name: more for the large icons */
+    private int name_gap () {
+        return metrics.icon >= 48 ? 17 : 15;
+    }
+    /** What a row keeps free at its end, for the two emblem places */
+    private const int ROW_END = 62;
+
+    private Graphene.Rect mirror (Graphene.Rect rect) {
+        if (row && get_direction () == Gtk.TextDirection.RTL) {
+            return { { get_width () - rect.origin.x - rect.size.width, rect.origin.y },
+                     { rect.size.width, rect.size.height } };
+        }
+        return rect;
+    }
+
+    /** The room kept after a row's name; the column view keeps less than the list */
+    internal int name_end = ROW_END;
 
     // Dimming goes towards a different grey on a dark theme, which a style sheet cannot tell by itself
     public override void css_changed (Gtk.CssStyleChange change) {
@@ -300,6 +375,9 @@ public class FileCell : Gtk.Widget {
         toggle_class ("file-hidden", FileItemState.HIDDEN in state);
         toggle_class ("file-cut", FileItemState.CUT in state || FileItemState.UNAVAILABLE in state);
         toggle_class ("drop-target", FileItemState.DROP_TARGET in state);
+        placeholder = item is PlaceholderItem;
+        helper.visible = !placeholder;
+        icon.visible = !placeholder;
         label.label = item != null ? item.get_display_name () : "";
         icon.show_item (item, metrics.icon);
 
@@ -317,7 +395,8 @@ public class FileCell : Gtk.Widget {
                 image.insert_before (this, helper);
                 emblems.add (image);
             }
-            emblems[i].icon_name = names[i];
+            // Rows have the plain symbolic ones
+            emblems[i].icon_name = !row || names[i].has_suffix ("-symbolic") ? names[i] : names[i] + "-symbolic";
         }
         queue_resize ();
     }
@@ -329,6 +408,11 @@ public class FileCell : Gtk.Widget {
     public override void measure (Gtk.Orientation orientation, int for_size, out int minimum, out int natural,
                                   out int minimum_baseline, out int natural_baseline) {
         minimum_baseline = natural_baseline = -1;
+        if (row) {
+            // The column says how wide a row is
+            minimum = natural = orientation == Gtk.Orientation.HORIZONTAL ? 1 : metrics.icon + 2 * ROW_PAD;
+            return;
+        }
         if (orientation == Gtk.Orientation.HORIZONTAL) {
             minimum = natural = metrics.cell;
             return;
@@ -339,7 +423,29 @@ public class FileCell : Gtk.Widget {
         minimum = natural = metrics.text_y + label_natural + metrics.bottom;
     }
 
+    private void allocate_row (int width, int height) {
+        place (icon, get_icon_rect ());
+        int label_min, label_natural;
+        label.measure (Gtk.Orientation.VERTICAL, -1, out label_min, out label_natural, null, null);
+        var x = metrics.icon_x + metrics.icon + name_gap ();
+        var text_y = (height - label_natural) / 2;
+        // Narrow columns give up the emblem places before the name
+        var space = int.max (int.min (width - x - name_end, width - x), int.min (68, width - x));
+        place (label, mirror ({ { x, text_y }, { int.max (1, space), label_natural } }));
+        place (helper, get_helper_rect ());
+        for (int i = 0; i < emblems.length; i++) {
+            place (emblems[i], mirror ({ { width - 29 - 16 * i, text_y }, { 16, 16 } }));
+        }
+        if (editor != null) {
+            place (editor, get_editor_rect ());
+        }
+    }
+
     public override void size_allocate (int width, int height, int baseline) {
+        if (row) {
+            allocate_row (width, height);
+            return;
+        }
         var rtl = get_direction () == Gtk.TextDirection.RTL;
         place (icon, get_icon_rect ());
 
@@ -381,6 +487,11 @@ public class FileCell : Gtk.Widget {
             layout.get_pixel_extents (null, out logical);
             Graphene.Rect rect = { { (metrics.cell - logical.width) / 2 - 3, metrics.text_y },
                                    { logical.width + 6, logical.height } };
+            if (row) {
+                var name = get_name_rect ();
+                rect = { { name.origin.x - 3, (get_height () - logical.height) / 2 },
+                         { name.size.width + 6, logical.height } };
+            }
             Gsk.RoundedRect rounded = {};
             rounded.init_from_rect (rect, 3);
             snapshot.push_rounded_clip (rounded);

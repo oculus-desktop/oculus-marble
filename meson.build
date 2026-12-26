@@ -29,16 +29,29 @@ if get_option('granite').contains('7') or get_option('granite').contains('9')
 endif
 subdir('tests')
 
-# The icon view's test; needs a display. It is built here, from the sources, so that it can drive what gestures would:
+# The file views' tests; they need a display. They are built here, from the sources, so that it can drive what gestures would:
 # valac cannot mix sources from sibling folders
 if get_option('granite').contains('9')
     file_grid_test = executable(
         'file-grid-test',
-        files('tests/FileGridTest.vala', 'gtk4/FileItem.vala', 'gtk4/FileCell.vala', 'gtk4/FileGrid.vala'),
+        files('tests/FileGridTest.vala', 'gtk4/FileView.vala', 'gtk4/EditableLabel.vala', 'gtk4/FileItem.vala',
+              'gtk4/FileCell.vala', 'gtk4/FileGrid.vala', 'gtk4/FileRows.vala', 'gtk4/FileList.vala',
+              'gtk4/FileColumns.vala'),
         dependencies: [dependency('gtk4', version: '>= 4.14'), dependency('granite-9'),
                        dependency('libadwaita-1', version: '>= 1.4'),
                        meson.get_compiler('c').find_library('m', required: false)],
     )
     test('file-grid-9', file_grid_test, timeout: 120)
     test('file-grid-granite-9', file_grid_test, env: {'MARBLE_TEST_GRANITE': '1'}, timeout: 120)
+    file_rows_test = executable(
+        'file-rows-test',
+        files('tests/FileRowsTest.vala', 'gtk4/FileView.vala', 'gtk4/EditableLabel.vala', 'gtk4/FileItem.vala',
+              'gtk4/FileCell.vala', 'gtk4/FileGrid.vala', 'gtk4/FileRows.vala', 'gtk4/FileList.vala',
+              'gtk4/FileColumns.vala'),
+        dependencies: [dependency('gtk4', version: '>= 4.14'), dependency('granite-9'),
+                       dependency('libadwaita-1', version: '>= 1.4'),
+                       meson.get_compiler('c').find_library('m', required: false)],
+    )
+    test('file-rows-9', file_rows_test, timeout: 180)
+    test('file-rows-granite-9', file_rows_test, env: {'MARBLE_TEST_GRANITE': '1'}, timeout: 180)
 endif
