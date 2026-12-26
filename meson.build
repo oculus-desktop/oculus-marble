@@ -75,3 +75,15 @@ if get_option('granite').contains('9')
     )
     benchmark('file-rows-50k', file_rows_bench, timeout: 300)
 endif
+
+# The navigation bar and breadcrumbs, built from the sources to reach what gestures would; they need a display
+if get_option('granite').contains('9')
+    navigation_test = executable(
+        'navigation-test',
+        files('tests/NavigationTest.vala', 'gtk4/Breadcrumbs.vala', 'gtk4/NavigationBar.vala'),
+        dependencies: [dependency('gtk4', version: '>= 4.14'), dependency('granite-9'),
+                       dependency('libadwaita-1', version: '>= 1.4'),
+                       meson.get_compiler('c').find_library('m', required: false)],
+    )
+    test('navigation-9', navigation_test, timeout: 120)
+endif

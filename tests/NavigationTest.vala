@@ -1,0 +1,575 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Oculus Desktop Project
+ */
+
+private Marble.Crumb[] path (string[] names) {
+    Marble.Crumb[] crumbs = {};
+    for (int i = 0; i < names.length; i++) {
+        crumbs += new Marble.Crumb (names[i], i == 0 ? new ThemedIcon ("go-home-symbolic") : null);
+    }
+    return crumbs;
+}
+
+private void spin (uint ms = 100) {
+    var loop = new MainLoop ();
+    Timeout.add (ms, () => {
+        loop.quit ();
+        return Source.REMOVE;
+    });
+    loop.run ();
+}
+
+private Gtk.Widget child (Gtk.Widget parent, int index) {
+    var widget = parent.get_first_child ();
+    for (int i = 0; i < index; i++) {
+        widget = widget.get_next_sibling ();
+    }
+    return widget;
+}
+
+private Graphene.Rect bounds (Gtk.Widget widget, Gtk.Widget of) {
+    Graphene.Rect rect;
+    assert_true (widget.compute_bounds (of, out rect));
+    return rect;
+}
+
+/** A window with a bar holding crumbs, and something else that takes the keyboard */
+private class Fixture {
+    public Marble.NavigationBar bar = new Marble.NavigationBar ();
+    public Marble.Breadcrumbs crumbs = new Marble.Breadcrumbs ();
+    public Gtk.Button other = new Gtk.Button.with_label ("elsewhere");
+    public Gtk.Label blank = new Gtk.Label ("page");
+    public Gtk.Window window;
+    public string log = "";
+
+    public Fixture () {
+        crumbs.set_crumbs (path ({ "home", "Documents", "Travel", "Tickets" }));
+        crumbs.activated.connect (on_activated);
+        crumbs.middle_clicked.connect (on_middle);
+        crumbs.context_menu_requested.connect (on_menu);
+        crumbs.drop_hover.connect (on_hover);
+        crumbs.dropped.connect (on_dropped);
+        bar.content = crumbs;
+        bar.address = "/home/user";
+        bar.placeholder = "Path";
+        bar.search_placeholder = "Search";
+        bar.left_activated.connect (on_left);
+        bar.refresh.connect (on_refresh);
+        bar.stop.connect (on_stop);
+        bar.edit_started.connect (on_started);
+        bar.edit_ended.connect (on_ended);
+        bar.accepted.connect (on_accepted);
+        bar.text_edited.connect (on_edited);
+        bar.suggestion_move.connect (on_move);
+        var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+        box.append (bar);
+        box.append (other);
+        box.append (blank);
+        window = new Gtk.Window () { child = box };
+        window.set_default_size (500, 300);
+        window.present ();
+        other.grab_focus ();
+        spin ();
+    }
+
+    private void on_activated (int index) {
+        log += "activated %d;".printf (index);
+    }
+
+    private void on_middle (int index) {
+        log += "middle %d;".printf (index);
+    }
+
+    private void on_menu (int index) {
+        log += "menu %d;".printf (index);
+    }
+
+    private Gdk.DragAction on_hover (int index) {
+        return index == 1 ? Gdk.DragAction.COPY : 0;
+    }
+
+    private bool on_dropped (int index) {
+        log += "dropped %d;".printf (index);
+        return true;
+    }
+
+    private void on_left () {
+        log += "left;";
+    }
+
+    private void on_refresh () {
+        log += "refresh;";
+    }
+
+    private void on_stop () {
+        log += "stop;";
+    }
+
+    private void on_started () {
+        log += "started;";
+    }
+
+    private void on_ended () {
+        log += "ended;";
+    }
+
+    private void on_accepted (string text) {
+        log += "accepted %s;".printf (text);
+    }
+
+    private void on_edited (string text) {
+        log += "edited %s;".printf (text);
+    }
+
+    private void on_move (int delta) {
+        log += "move %d;".printf (delta);
+    }
+
+    public string take () {
+        var taken = log;
+        log = "";
+        return taken;
+    }
+
+    public Gtk.Button left () {
+        return (Gtk.Button) child (child (bar, 0), 0);
+    }
+
+    public Gtk.Widget field () {
+        return child (child (bar, 0), 1);
+    }
+
+    public Gtk.Button right () {
+        return (Gtk.Button) child (child (bar, 0), 2);
+    }
+
+    public Gtk.Entry entry () {
+        return (Gtk.Entry) child (field (), 1);
+    }
+}
+
+private void set_up (Fixture* fixture) {
+}
+
+private void test_crumb_geometry (Fixture* unused) {
+    var f = new Fixture ();
+    assert_cmpint (f.crumbs.n_crumbs, CompareOperator.EQ, 4);
+    assert_null (f.crumbs.get_crumb (4));
+    assert_cmpstr (f.crumbs.get_crumb (1).name, CompareOperator.EQ, "Documents");
+    var first = bounds (child (f.crumbs, 0), f.crumbs);
+    var second = bounds (child (f.crumbs, 1), f.crumbs);
+    assert_cmpint ((int) first.origin.x, CompareOperator.EQ, 7);
+    // The next crumb is its width and 23 further on
+    assert_cmpint ((int) (second.origin.x - first.origin.x - first.size.width), CompareOperator.EQ, 23);
+
+    int chevron = (int) (first.origin.x + first.size.width) + 4;
+    assert_cmpint (f.crumbs.crumb_at (2), CompareOperator.EQ, 0);
+    assert_cmpint (f.crumbs.crumb_at (chevron + 4), CompareOperator.EQ, 0);
+    assert_cmpint (f.crumbs.crumb_at (chevron + 6), CompareOperator.EQ, 1);
+    assert_cmpint (f.crumbs.crumb_at (f.crumbs.get_width () - 1), CompareOperator.EQ, -1);
+
+    f.crumbs.set_direction (Gtk.TextDirection.RTL);
+    spin ();
+    var mirrored = bounds (child (f.crumbs, 0), f.crumbs);
+    assert_cmpint ((int) (mirrored.origin.x + mirrored.size.width), CompareOperator.EQ, f.crumbs.get_width () - 7);
+    assert_cmpint (f.crumbs.crumb_at (f.crumbs.get_width () - 2), CompareOperator.EQ, 0);
+    assert_cmpint (f.crumbs.crumb_at (1), CompareOperator.EQ, -1);
+    f.window.destroy ();
+}
+
+private void test_crumb_shrinking (Fixture* unused) {
+    var crumbs = new Marble.Breadcrumbs ();
+    crumbs.set_crumbs (path ({ "home", "Alpha project folder", "Bravo collection of things",
+                               "Delta archive with a long name" }));
+    var window = new Gtk.Window () { child = crumbs, decorated = false };
+    window.present ();
+    spin ();
+    int[] natural = {};
+    for (int i = 0; i < 4; i++) {
+        int n;
+        child (crumbs, i).measure (Gtk.Orientation.HORIZONTAL, -1, null, out n, null, null);
+        natural += n;
+    }
+    int total;
+    crumbs.measure (Gtk.Orientation.HORIZONTAL, -1, null, out total, null, null);
+
+    crumbs.allocate (total - 100, 32, -1, null);
+    assert_cmpint (child (crumbs, 0).get_width (), CompareOperator.EQ, natural[0]);
+    assert_cmpint (child (crumbs, 3).get_width (), CompareOperator.EQ, natural[3]);
+    assert_cmpint (child (crumbs, 1).get_width (), CompareOperator.LT, natural[1]);
+    assert_cmpint (child (crumbs, 2).get_width (), CompareOperator.LT, natural[2]);
+
+    // Then the last one too, the first staying whole
+    crumbs.allocate (natural[0] + 200, 32, -1, null);
+    assert_cmpint (child (crumbs, 0).get_width (), CompareOperator.EQ, natural[0]);
+    assert_cmpint (child (crumbs, 3).get_width (), CompareOperator.LT, natural[3]);
+    window.destroy ();
+}
+
+private void test_crumb_input (Fixture* unused) {
+    var f = new Fixture ();
+    double second = bounds (child (f.crumbs, 1), f.crumbs).origin.x + 2;
+    f.crumbs.press (Gdk.BUTTON_PRIMARY, second, 5);
+    f.crumbs.release (Gdk.BUTTON_PRIMARY, second, Gdk.ModifierType.CONTROL_MASK);
+    assert_cmpstr (f.take (), CompareOperator.EQ, "activated 1;");
+    f.crumbs.press (Gdk.BUTTON_MIDDLE, second, 5);
+    f.crumbs.release (Gdk.BUTTON_MIDDLE, second, 0);
+    assert_cmpstr (f.take (), CompareOperator.EQ, "middle 1;");
+    f.crumbs.press (Gdk.BUTTON_SECONDARY, second, 5);
+    f.crumbs.release (Gdk.BUTTON_SECONDARY, second, 0);
+    assert_cmpstr (f.take (), CompareOperator.EQ, "menu 1;");
+    // Released over another crumb, or pressed after the last one
+    f.crumbs.press (Gdk.BUTTON_PRIMARY, second, 5);
+    f.crumbs.release (Gdk.BUTTON_PRIMARY, 2, 0);
+    f.crumbs.press (Gdk.BUTTON_PRIMARY, f.crumbs.get_width () - 1, 5);
+    f.crumbs.release (Gdk.BUTTON_PRIMARY, f.crumbs.get_width () - 1, 0);
+    assert_cmpstr (f.take (), CompareOperator.EQ, "");
+
+    var tooltip = (Gtk.Tooltip) Object.new (typeof (Gtk.Tooltip));
+    bool shown;
+    Signal.emit_by_name (f.crumbs, "query-tooltip", (int) second, 5, false, tooltip, out shown);
+    assert_true (shown);
+    Signal.emit_by_name (f.crumbs, "query-tooltip", f.crumbs.get_width () - 1, 5, false, tooltip, out shown);
+    assert_false (shown);
+
+    f.crumbs.set_drop_types ({ typeof (string) });
+    assert_true (f.crumbs.on_drop_motion (second, 5) == Gdk.DragAction.COPY);
+    assert_true (child (f.crumbs, 1).has_css_class ("drop-target"));
+    assert_true (f.crumbs.on_drop_motion (2, 5) == 0);
+    assert_false (child (f.crumbs, 1).has_css_class ("drop-target"));
+    f.crumbs.on_drop_motion (second, 5);
+    f.crumbs.on_drop_leave ();
+    assert_false (child (f.crumbs, 1).has_css_class ("drop-target"));
+    var value = Value (typeof (string));
+    value.set_string ("file");
+    assert_true (f.crumbs.on_drop (value, second, 5));
+    assert_false (f.crumbs.on_drop (value, f.crumbs.get_width () - 1, 5));
+    assert_cmpstr (f.take (), CompareOperator.EQ, "dropped 1;");
+    f.window.destroy ();
+}
+
+private void test_crumb_animation (Fixture* unused) {
+    var f = new Fixture ();
+    Gtk.Settings.get_default ().gtk_enable_animations = true;
+    f.crumbs.set_crumbs (path ({ "home", "Documents" }));
+    assert_true (f.crumbs.animating);
+    assert_cmpint (f.crumbs.n_crumbs, CompareOperator.EQ, 2);
+    spin (50);
+    spin (400);
+    assert_false (f.crumbs.animating);
+    assert_null (child (f.crumbs, 2));
+
+    f.crumbs.set_crumbs (path ({ "home", "Documents", "Travel" }));
+    assert_true (f.crumbs.animating);
+    // Changed again before it is over
+    f.crumbs.set_crumbs (path ({ "home" }));
+    f.crumbs.set_crumbs (path ({ "home", "Music" }));
+    spin (400);
+    assert_false (f.crumbs.animating);
+    assert_cmpint (f.crumbs.n_crumbs, CompareOperator.EQ, 2);
+
+    // Sideways: nothing to animate
+    f.crumbs.set_crumbs (path ({ "home", "Videos" }));
+    assert_false (f.crumbs.animating);
+    Gtk.Settings.get_default ().gtk_enable_animations = false;
+    f.window.destroy ();
+}
+
+private void test_widths (Fixture* unused) {
+    // Measured from the reference: window width less the 560 its header takes
+    int[] rooms = { 254, 464, 640, 864, 1124, 1424, 1460, 2000 };
+    int[] widths = { 254, 464, 633, 772, 844, 859, 860, 860 };
+    for (int i = 0; i < rooms.length; i++) {
+        assert_cmpint (Marble.NavigationBar.width_for (rooms[i]), CompareOperator.EQ, widths[i]);
+    }
+}
+
+private void test_bar_night (Fixture* unused) {
+    var f = new Fixture ();
+    Adw.StyleManager.get_default ().color_scheme = Adw.ColorScheme.FORCE_DARK;
+    spin ();
+    assert_true (f.bar.has_css_class ("night"));
+    Adw.StyleManager.get_default ().color_scheme = Adw.ColorScheme.FORCE_LIGHT;
+    spin ();
+    assert_false (f.bar.has_css_class ("night"));
+    f.window.destroy ();
+}
+
+private void test_bar_rest (Fixture* unused) {
+    var f = new Fixture ();
+    assert_cmpint (f.bar.get_height (), CompareOperator.EQ, 34);
+    assert_cmpint (f.left ().get_width (), CompareOperator.EQ, 34);
+    assert_cmpint (f.right ().get_width (), CompareOperator.EQ, 34);
+    assert_cmpint (f.field ().get_width (), CompareOperator.EQ, f.bar.get_width () - 68);
+    f.left ().clicked ();
+    f.right ().clicked ();
+    assert_cmpstr (f.take (), CompareOperator.EQ, "left;refresh;");
+
+    f.bar.loading = true;
+    assert_cmpstr (f.right ().icon_name, CompareOperator.EQ, "process-stop-symbolic");
+    f.right ().clicked ();
+    assert_cmpstr (f.take (), CompareOperator.EQ, "stop;");
+    f.bar.loading = false;
+    f.bar.can_refresh = false;
+    assert_false (f.right ().sensitive);
+
+    var menu = new Gtk.Popover ();
+    f.bar.left_popover = menu;
+    f.left ().clicked ();
+    assert_true (menu.visible);
+    assert_cmpstr (f.take (), CompareOperator.EQ, "");
+    f.bar.left_popover = new Gtk.Popover ();
+    assert_null (menu.get_parent ());
+    f.bar.left_icon_name = "system-search-symbolic";
+    f.bar.left_tooltip = "Search";
+    assert_cmpstr (f.bar.left_icon_name, CompareOperator.EQ, f.left ().icon_name);
+    assert_cmpstr (f.bar.left_tooltip, CompareOperator.EQ, "Search");
+
+    f.bar.content = null;
+    assert_true (child (child (f.field (), 0), 0).visible);
+    f.window.destroy ();
+}
+
+private void test_bar_progress (Fixture* unused) {
+    var f = new Fixture ();
+    var line = child (f.bar, 2);
+    f.bar.progress = 0.5;
+    spin ();
+    var rect = bounds (line, f.bar);
+    assert_cmpint ((int) rect.origin.x, CompareOperator.EQ, 6);
+    assert_cmpint ((int) rect.origin.y, CompareOperator.EQ, 32);
+    assert_cmpint ((int) rect.size.width, CompareOperator.EQ, (f.bar.get_width () - 12) / 2);
+    f.bar.set_direction (Gtk.TextDirection.RTL);
+    spin ();
+    rect = bounds (line, f.bar);
+    assert_cmpint ((int) (rect.origin.x + rect.size.width), CompareOperator.EQ, f.bar.get_width () - 6);
+    f.bar.progress = 7;
+    assert_cmpfloat (f.bar.progress, CompareOperator.EQ, 1);
+    f.bar.progress = 0;
+    assert_false (line.visible);
+    f.window.destroy ();
+}
+
+private void test_bar_editing (Fixture* unused) {
+    var f = new Fixture ();
+    f.bar.start_editing ();
+    spin ();
+    assert_true (f.bar.editing);
+    assert_false (f.left ().visible);
+    assert_false (f.right ().visible);
+    assert_cmpint (f.field ().get_width (), CompareOperator.EQ, f.bar.get_width ());
+    int start, end;
+    assert_true (f.entry ().get_selection_bounds (out start, out end));
+    assert_cmpint (end - start, CompareOperator.EQ, 10);
+    assert_null (f.entry ().secondary_icon_name);
+    assert_cmpstr (f.take (), CompareOperator.EQ, "started;");
+
+    f.entry ().text = "/tmp";
+    // GtkEntry also reports the deletion before the insertion
+    assert_true (f.take ().has_suffix ("edited /tmp;"));
+    assert_cmpstr (f.entry ().secondary_icon_name, CompareOperator.EQ, "edit-clear-symbolic");
+    f.bar.on_icon_press (Gtk.EntryIconPosition.SECONDARY);
+    assert_cmpstr (f.bar.text, CompareOperator.EQ, "");
+    f.take ();
+
+    // Escape restores, and gives the keyboard back
+    assert_true (f.bar.on_key (Gdk.Key.Escape, 0, 0));
+    assert_false (f.bar.editing);
+    assert_true (f.window.get_focus () == f.other);
+    assert_cmpstr (f.take (), CompareOperator.EQ, "ended;");
+
+    f.bar.start_editing ("/x", false);
+    assert_cmpint (f.entry ().cursor_position, CompareOperator.EQ, 2);
+    f.entry ().activate ();
+    assert_false (f.bar.editing);
+    assert_cmpstr (f.take (), CompareOperator.EQ, "started;ended;accepted /x;");
+    f.bar.stop_editing ();
+    assert_cmpstr (f.take (), CompareOperator.EQ, "");
+
+    // The keyboard going elsewhere, and clicks on things that take none
+    f.bar.start_editing ();
+    f.other.grab_focus ();
+    assert_false (f.bar.editing);
+    f.bar.start_editing ();
+    f.bar.click_elsewhere (f.entry ());
+    assert_true (f.bar.editing);
+    f.bar.click_elsewhere (f.blank);
+    assert_false (f.bar.editing);
+    assert_false (f.bar.on_key (Gdk.Key.a, 0, 0));
+    f.window.destroy ();
+}
+
+private void test_bar_click (Fixture* unused) {
+    var f = new Fixture ();
+    f.bar.click_field (100);
+    assert_true (f.bar.editing);
+    int start, end;
+    assert_true (f.entry ().get_selection_bounds (out start, out end));
+    f.bar.click_field (5);
+    f.bar.stop_editing ();
+
+    f.bar.select_all_on_click = false;
+    f.bar.click_field (0);
+    assert_cmpint (f.entry ().cursor_position, CompareOperator.EQ, 0);
+    f.bar.stop_editing ();
+    f.bar.click_field (400);
+    assert_cmpint (f.entry ().cursor_position, CompareOperator.EQ, 10);
+    f.window.destroy ();
+}
+
+private void test_bar_suggestions (Fixture* unused) {
+    var f = new Fixture ();
+    f.bar.show_suggestions ();
+    assert_false (f.bar.suggestions.visible);
+    f.bar.suggestions.child = new Gtk.Label ("row");
+    f.bar.start_editing ();
+    assert_false (f.bar.on_key (Gdk.Key.Down, 0, 0));
+    f.entry ().text = "do";
+    f.bar.show_suggestions ();
+    spin ();
+    assert_true (f.bar.suggestions.visible);
+    assert_cmpint (f.bar.suggestions.child.width_request, CompareOperator.EQ, f.bar.get_width ());
+    f.window.set_default_size (600, 300);
+    spin (300);
+    assert_cmpint (f.bar.suggestions.child.width_request, CompareOperator.EQ,
+                   Marble.NavigationBar.width_for (f.bar.get_width ()));
+    f.take ();
+    assert_true (f.bar.on_key (Gdk.Key.Down, 0, 0));
+    assert_true (f.bar.on_key (Gdk.Key.Up, 0, 0));
+    assert_cmpstr (f.take (), CompareOperator.EQ, "move 1;move -1;");
+
+    // The first Escape closes and restores, the second leaves
+    f.bar.on_key (Gdk.Key.Escape, 0, 0);
+    assert_true (f.bar.editing);
+    assert_false (f.bar.suggestions.visible);
+    assert_cmpstr (f.bar.text, CompareOperator.EQ, "/home/user");
+    f.bar.on_key (Gdk.Key.Escape, 0, 0);
+    assert_false (f.bar.editing);
+
+    f.bar.start_search ();
+    assert_true (f.bar.searching);
+    assert_cmpstr (f.bar.entry_icon_name, CompareOperator.EQ, "system-search-symbolic");
+    assert_cmpstr (f.entry ().placeholder_text, CompareOperator.EQ, "Search");
+    f.bar.show_suggestions ();
+    f.bar.hide_suggestions ();
+    f.bar.show_suggestions ();
+    // A search closes with its results
+    f.bar.on_key (Gdk.Key.Escape, 0, 0);
+    assert_false (f.bar.editing);
+    assert_false (f.bar.searching);
+    f.bar.entry_icon_name = null;
+    f.window.destroy ();
+}
+
+private void test_bar_completion (Fixture* unused) {
+    var f = new Fixture ();
+    var ghost = child (f.bar, 1);
+    f.bar.start_editing ("/ho", false);
+    assert_false (f.bar.on_key (Gdk.Key.Tab, 0, 0));
+    f.bar.completion = "me/";
+    spin ();
+    assert_true (ghost.visible);
+    assert_cmpstr (f.bar.completion, CompareOperator.EQ, "me/");
+    // After the text, not at the start
+    assert_cmpint ((int) bounds (ghost, f.bar).origin.x, CompareOperator.GT, 15);
+    assert_true (f.bar.on_key (Gdk.Key.Tab, 0, 0));
+    assert_cmpstr (f.bar.text, CompareOperator.EQ, "/home/");
+    assert_null (f.bar.completion);
+    f.bar.completion = "user";
+    f.entry ().set_position (1);
+    assert_false (ghost.visible);
+    f.window.destroy ();
+}
+
+private void test_bar_go_and_header (Fixture* unused) {
+    var f = new Fixture ();
+    f.bar.keep_buttons_while_editing = true;
+    f.bar.start_editing ();
+    spin ();
+    assert_true (f.left ().visible);
+    assert_cmpstr (f.right ().icon_name, CompareOperator.EQ, "go-jump-symbolic");
+    f.take ();
+    f.right ().clicked ();
+    assert_cmpstr (f.take (), CompareOperator.EQ, "ended;accepted /home/user;");
+    f.window.destroy ();
+
+    var bar = new Marble.NavigationBar ();
+    var header = new Gtk.HeaderBar () { title_widget = bar };
+    var window = new Gtk.Window () { titlebar = header };
+    window.set_default_size (900, 200);
+    window.present ();
+    spin ();
+    assert_true (header.has_css_class ("navigation-header"));
+    assert_cmpint (header.get_height (), CompareOperator.GE, 46);
+    assert_cmpint (header.get_height (), CompareOperator.LE, 47);
+    assert_cmpint ((int) bounds (bar, header).origin.y, CompareOperator.EQ, 6);
+    // Ctrl+L
+    bar.address = "abc";
+    var shortcuts = bar.observe_controllers ();
+    for (uint i = 0; i < shortcuts.get_n_items (); i++) {
+        var controller = shortcuts.get_item (i) as Gtk.ShortcutController;
+        if (controller != null) {
+            var shortcut = (Gtk.Shortcut) controller.get_item (0);
+            shortcut.action.activate (0, bar, null);
+        }
+    }
+    assert_true (bar.editing);
+    window.destroy ();
+}
+
+private void drop_fixture (out WeakRef bar, out WeakRef crumbs) {
+    var f = new Fixture ();
+    f.bar.left_popover = new Gtk.Popover ();
+    f.bar.suggestions.child = new Gtk.Label ("row");
+    f.bar.start_editing ();
+    f.bar.show_suggestions ();
+    f.window.child = null;
+    bar = WeakRef (f.bar);
+    crumbs = WeakRef (f.crumbs);
+    f.window.destroy ();
+}
+
+private void test_disposal (Fixture* unused) {
+    WeakRef bar, crumbs;
+    drop_fixture (out bar, out crumbs);
+    spin ();
+    assert_null (bar.get ());
+    assert_null (crumbs.get ());
+}
+
+private void tear_down (Fixture* fixture) {
+}
+
+private void add (string name, TestFixtureFunc test) {
+    TestSuite.get_root ().add (new TestCase (name, set_up, test, tear_down));
+}
+
+public int main (string[] args) {
+    Test.init (ref args);
+    if (!Gtk.init_check ()) {
+        return 77;
+    }
+    // Granite warns where there is no settings portal, as on the private test bus
+    Log.set_always_fatal (LogLevelFlags.LEVEL_ERROR | LogLevelFlags.LEVEL_CRITICAL);
+    Adw.init ();
+    Granite.init ();
+    Gtk.Settings.get_default ().gtk_enable_animations = false;
+    Gtk.Settings.get_default ().gtk_font_name = "Inter 9";
+
+    add ("crumbs-geometry", (TestFixtureFunc) test_crumb_geometry);
+    add ("crumbs-shrinking", (TestFixtureFunc) test_crumb_shrinking);
+    add ("crumbs-input", (TestFixtureFunc) test_crumb_input);
+    add ("crumbs-animation", (TestFixtureFunc) test_crumb_animation);
+    add ("bar-widths", (TestFixtureFunc) test_widths);
+    add ("bar-night", (TestFixtureFunc) test_bar_night);
+    add ("bar-rest", (TestFixtureFunc) test_bar_rest);
+    add ("bar-progress", (TestFixtureFunc) test_bar_progress);
+    add ("bar-editing", (TestFixtureFunc) test_bar_editing);
+    add ("bar-click", (TestFixtureFunc) test_bar_click);
+    add ("bar-suggestions", (TestFixtureFunc) test_bar_suggestions);
+    add ("bar-completion", (TestFixtureFunc) test_bar_completion);
+    add ("bar-go-and-header", (TestFixtureFunc) test_bar_go_and_header);
+    add ("bar-disposal", (TestFixtureFunc) test_disposal);
+    return Test.run ();
+}
