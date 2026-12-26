@@ -11,7 +11,7 @@ namespace Marble {
  * means, what is suggested for it and what the buttons do is the application's.
  */
 public class NavigationBar : Gtk.Widget {
-    public const int HEIGHT = 32;
+    public const int HEIGHT = 34;
     public const int MINIMUM_WIDTH = 254;
     /** Up to here the bar is as wide as the room it has */
     public const int TIGHTENING_WIDTH = 560;
@@ -175,46 +175,58 @@ public class NavigationBar : Gtk.Widget {
         }
     }
 
-    // Colours are the theme's text and accent colours, mixed: the fills then follow light and dark. Spacing is set to
-    // nothing first, so that no theme's padding moves anything
+    // The colours are the reference's own, light and dark ("night"), not the theme's: the bar is to look the same under
+    // any theme. Spacing is set to nothing first, so that no theme's padding moves anything
     private const string CSS = """
         navigationbar, navigationbar > box, navigationbar .nav-part, navigationbar .nav-field > box,
         navigationbar .nav-part > image, navigationbar entry.nav-entry, navigationbar .nav-line {
             margin: 0; padding: 0; border: none; border-spacing: 0; min-width: 0; min-height: 0; box-shadow: none;
         }
-        navigationbar { color: var(--fg-color, @theme_fg_color); font-weight: normal; }
+        navigationbar { font-weight: normal; }
         navigationbar .nav-part {
-            background: color-mix(in srgb, currentColor 10%, transparent);
-            border-radius: 0; outline-offset: -2px; transition: none; color: inherit; text-shadow: none;
-            -gtk-icon-shadow: none; font-weight: normal;
+            background: #ebebeb; color: #2f2f33; border-radius: 0; outline-offset: -2px; transition: none;
+            text-shadow: none; -gtk-icon-shadow: none; font-weight: normal; opacity: 1; filter: none;
         }
-        navigationbar button.nav-part { min-width: 32px; min-height: 32px; -gtk-icon-size: 16px; }
-        navigationbar .nav-part:hover { background: color-mix(in srgb, currentColor 15%, transparent); }
-        navigationbar button.nav-part:active { background: color-mix(in srgb, currentColor 30%, transparent); }
-        navigationbar button.nav-part:disabled {
-            background: color-mix(in srgb, currentColor 2.5%, transparent); opacity: 1;
-        }
-        navigationbar button.nav-part:disabled > image { opacity: 0.3; }
+        navigationbar button.nav-part { min-width: 34px; min-height: 34px; -gtk-icon-size: 16px; }
+        navigationbar .nav-part:hover { background: #e1e1e1; }
+        navigationbar button.nav-part:active { background: #c2c2c3; }
+        navigationbar button.nav-part:disabled { background: #fafafa; color: #c1c1c2; }
+        navigationbar button.nav-part:disabled > image { opacity: 1; filter: none; }
         navigationbar .nav-start:dir(ltr), navigationbar .nav-end:dir(rtl) { border-radius: 9px 0 0 9px; }
         navigationbar .nav-end:dir(ltr), navigationbar .nav-start:dir(rtl) { border-radius: 0 9px 9px 0; }
-        navigationbar .nav-field.editing {
-            background: color-mix(in srgb, currentColor 10%, transparent);
-            box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent-color, @accent_color) 65%, transparent);
-        }
+        navigationbar .nav-field.editing { background: #ebebeb; box-shadow: inset 0 0 0 2px #77a5d4; }
         navigationbar .nav-field.whole { border-radius: 9px; }
-        navigationbar .nav-dim { opacity: 0.6; }
+        navigationbar .nav-dim, navigationbar entry.nav-entry > text > placeholder { color: #757578; opacity: 1; }
         navigationbar entry.nav-entry {
             background: none; outline: none; color: inherit; border-radius: 0; padding: 0 10px 0 9px;
         }
         navigationbar entry.nav-entry > image { margin: 0; -gtk-icon-size: 16px; }
         navigationbar entry.nav-entry > image.left { margin-right: 6px; }
         navigationbar .nav-completion { opacity: 0.5; }
-        navigationbar .nav-line { background: var(--accent-color, @accent_color); min-height: 2px; }
-        navigationbar:backdrop .nav-part { background: color-mix(in srgb, currentColor 7%, transparent); }
-        navigationbar:backdrop .nav-part > * { opacity: 0.6; }
-        navigationbar popover.nav-popover > contents { padding: 6px 0; border-radius: 12px; }
+        navigationbar .nav-line { background: #3584e4; min-height: 2px; }
+        navigationbar:backdrop entry.nav-entry > text > placeholder { color: #949498; }
+        navigationbar:backdrop .nav-part { background: #f0f0f1; color: #7d7d80; }
+        navigationbar:backdrop button.nav-part { color: #949498; }
+        navigationbar:backdrop button.nav-part:disabled { background: #fafafa; color: #d0d0d2; }
+        navigationbar:backdrop .nav-dim { color: #949498; }
+        navigationbar:backdrop .nav-field.editing { background: #f0f0f1; box-shadow: none; }
+
+        navigationbar.night .nav-part { background: #424246; color: white; }
+        navigationbar.night .nav-part:hover { background: #4d4d51; }
+        navigationbar.night button.nav-part:active { background: #6b6b6e; }
+        navigationbar.night button.nav-part:disabled { background: #37373b; color: #737377; }
+        navigationbar.night .nav-field.editing { background: #424246; box-shadow: inset 0 0 0 2px #6189a3; }
+        navigationbar.night .nav-dim, navigationbar.night entry.nav-entry > text > placeholder { color: #aaaaac; }
+        navigationbar.night:backdrop .nav-part { background: #2d2d31; color: #858588; }
+        navigationbar.night:backdrop button.nav-part:disabled { background: #27272b; color: #4c4c50; }
+        navigationbar.night:backdrop .nav-dim,
+        navigationbar.night:backdrop entry.nav-entry > text > placeholder { color: #646467; }
+        navigationbar.night:backdrop .nav-field.editing { background: #2d2d31; box-shadow: none; }
+
+        navigationbar popover.nav-popover > contents { padding: 7px 0; border: none; border-radius: 15px;
+            box-shadow: 0 1px 5px rgba(0, 0, 0, 0.09), 0 0 0 1px rgba(0, 0, 0, 0.05); }
         headerbar.navigation-header, headerbar.navigation-header > windowhandle > box {
-            min-height: 44px; padding-top: 0; padding-bottom: 0;
+            min-height: 46px; padding-top: 0; padding-bottom: 0;
         }
     """;
 
@@ -285,6 +297,18 @@ public class NavigationBar : Gtk.Widget {
         notify["root"].connect (on_root_changed);
         notify["keep-buttons-while-editing"].connect (update);
         update ();
+    }
+
+    // Light text means a dark theme, which a style sheet cannot tell by itself. The bar's own node takes the
+    // theme's text colour; only its parts set one
+    public override void css_changed (Gtk.CssStyleChange change) {
+        base.css_changed (change);
+        var text = get_color ();
+        if (text.red + text.green + text.blue > 1.5f) {
+            add_css_class ("night");
+        } else {
+            remove_css_class ("night");
+        }
     }
 
     public override void dispose () {

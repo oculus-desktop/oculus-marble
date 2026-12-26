@@ -37,13 +37,14 @@ private class Example : Gtk.Application {
 
     public override void activate () {
         var settings = Gtk.Settings.get_default ();
-        // As each reference program draws text: the file manager hinted, the browser as GTK 4 does by itself
+        // The file manager hints slightly, without rounding the letters' widths
         if (state == "crumbs" || state == "shrunk") {
+            settings.gtk_xft_antialias = 1;
+            settings.gtk_xft_hinting = 1;
+            settings.gtk_xft_hintstyle = "hintslight";
             settings.gtk_font_rendering = Gtk.FontRendering.MANUAL;
-            settings.gtk_hint_font_metrics = true;
+            settings.gtk_hint_font_metrics = false;
         }
-        settings.gtk_font_name = "Inter 9";
-        settings.gtk_enable_animations = false;
         var dark = Environment.get_variable ("SCHEME") == "dark";
         if (Environment.get_variable ("ELEMENTARY") == null) {
             Adw.init ();
@@ -75,12 +76,39 @@ private class Example : Gtk.Application {
         if (shot == null || state == "window") {
             build_window ();
         } else {
-            build_canvas ();
+            build_canvas (dark);
         }
         window.present ();
         if (shot != null) {
             Timeout.add (600, save);
         }
+    }
+
+    // Suggestions as the browser lists them
+    private static Gtk.Widget rows () {
+        var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+        string[] titles = { "xlocal — DuckDuckGo Search Suggestion", "local chat — DuckDuckGo Search Suggestion",
+                            "Bing", "DuckDuckGo", "Google" };
+        string[] urls = { "", "", "https://www.bing.com/search?q=xlocal", "https://duckduckgo.com/?q=xlocal&kd=-1",
+                          "https://www.google.com/search?q=xlocal" };
+        for (int i = 0; i < titles.length; i++) {
+            var row = new Gtk.Grid () { column_spacing = 6, height_request = urls[i] == "" ? 34 : 50 };
+            row.attach (new Gtk.Image.from_icon_name ("web-browser-symbolic") {
+                pixel_size = 16, margin_start = 18, valign = urls[i] == "" ? Gtk.Align.CENTER : Gtk.Align.START,
+                margin_top = urls[i] == "" ? 0 : 7
+            }, 0, 0);
+            var text = new Gtk.Box (Gtk.Orientation.VERTICAL, 2) { valign = Gtk.Align.CENTER, vexpand = true };
+            text.append (new Gtk.Label (titles[i]) { xalign = 0, ellipsize = Pango.EllipsizeMode.END });
+            if (urls[i] != "") {
+                var url = new Gtk.Label (urls[i]) { xalign = 0 };
+                url.add_css_class ("dim-label");
+                url.add_css_class ("caption");
+                text.append (url);
+            }
+            row.attach (text, 1, 0);
+            box.append (row);
+        }
+        return box;
     }
 
     private void on_crumb (int index, Gdk.ModifierType modifiers) {
@@ -117,7 +145,7 @@ private class Example : Gtk.Application {
         window.set_default_size (1024, 600);
     }
 
-    private void build_canvas () {
+    private void build_canvas (bool dark) {
         var fixed = new Gtk.Fixed ();
         fixed.add_css_class ("view");
         if (state == "crumbs" || state == "shrunk") {
@@ -126,8 +154,8 @@ private class Example : Gtk.Application {
             fixed.put (crumbs, 0, 4);
         } else {
             // The browser's bar in a 1024 wide window: 464×34
-            bar.set_size_request (464, 34);
-            if (state != "rest" && state != "focus") {
+            bar.set_size_request (464, -1);
+            if (state != "rest" && state != "focus" && state != "backdrop-focus" && state != "popover") {
                 bar.content = new Gtk.Label ("Not Secure — 127.0.0.1<span alpha='60%'>:8765</span>") { use_markup = true };
                 bar.loading = state == "loading";
                 bar.progress = state == "loading" ? 0.11 : 0;
@@ -135,17 +163,47 @@ private class Example : Gtk.Application {
                 bar.can_refresh = false;
             }
             fixed.put (bar, 8, 8);
+            // The reference's header colour behind it
+            var behind = state.has_prefix ("backdrop") ? (dark ? "#222226" : "#fafafb") : (dark ? "#2e2e32" : "#ffffff");
+            var css = new Gtk.CssProvider ();
+            css.load_from_string (".canvas { background: %s; }".printf (behind));
+            Gtk.StyleContext.add_provider_for_display (Gdk.Display.get_default (), css,
+                                                       Gtk.STYLE_PROVIDER_PRIORITY_USER);
+            fixed.add_css_class ("canvas");
         }
         canvas = fixed;
         window.child = fixed;
         window.decorated = false;
-        window.set_default_size (700, 60);
+        window.set_default_size (700, state == "popover" ? 300 : 60);
     }
 
     private bool save () {
         if (state == "focus") {
             bar.start_editing ();
             state = "";
+            return Source.CONTINUE;
+        }
+        if (state == "backdrop-focus") {
+            bar.start_editing ("");
+            state = "backdrop";
+            return Source.CONTINUE;
+        }
+        if (state == "backdrop") {
+            bar.set_state_flags (Gtk.StateFlags.BACKDROP, false);
+            state = "";
+            return Source.CONTINUE;
+        }
+        if (state == "popover") {
+            bar.suggestions.child = rows ();
+            bar.start_editing ("", false);
+            bar.text = "xloca";
+            // As if typed, for the clear icon
+            var entry = (Gtk.Entry) bar.get_first_child ().get_first_child ().get_next_sibling ().get_last_child ();
+            int end = 5;
+            entry.insert_text ("l", -1, ref end);
+            entry.set_position (-1);
+            bar.show_suggestions ();
+            state = "shown";
             return Source.CONTINUE;
         }
         if (state == "hover") {
@@ -157,6 +215,15 @@ private class Example : Gtk.Application {
         int width = canvas.get_width (), height = canvas.get_height ();
         var snapshot = new Gtk.Snapshot ();
         new Gtk.WidgetPaintable (canvas).snapshot (snapshot, width, height);
+        if (state == "shown") {
+            // The popover is a surface of its own: draw it where it was put
+            var popup = (Gdk.Popup) bar.suggestions.get_surface ();
+            double x, y;
+            bar.suggestions.get_surface_transform (out x, out y);
+            snapshot.translate ({ popup.get_position_x () + (float) x, popup.get_position_y () + (float) y });
+            new Gtk.WidgetPaintable (bar.suggestions).snapshot (snapshot, bar.suggestions.get_width (),
+                                                               bar.suggestions.get_height ());
+        }
         var texture = window.get_renderer ().render_texture (snapshot.to_node (), { { 0, 0 }, { width, height } });
         texture.save_to_png (shot);
         quit ();

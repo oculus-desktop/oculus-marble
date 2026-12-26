@@ -285,12 +285,23 @@ private void test_widths (Fixture* unused) {
     }
 }
 
+private void test_bar_night (Fixture* unused) {
+    var f = new Fixture ();
+    Adw.StyleManager.get_default ().color_scheme = Adw.ColorScheme.FORCE_DARK;
+    spin ();
+    assert_true (f.bar.has_css_class ("night"));
+    Adw.StyleManager.get_default ().color_scheme = Adw.ColorScheme.FORCE_LIGHT;
+    spin ();
+    assert_false (f.bar.has_css_class ("night"));
+    f.window.destroy ();
+}
+
 private void test_bar_rest (Fixture* unused) {
     var f = new Fixture ();
-    assert_cmpint (f.bar.get_height (), CompareOperator.EQ, 32);
-    assert_cmpint (f.left ().get_width (), CompareOperator.EQ, 32);
-    assert_cmpint (f.right ().get_width (), CompareOperator.EQ, 32);
-    assert_cmpint (f.field ().get_width (), CompareOperator.EQ, f.bar.get_width () - 64);
+    assert_cmpint (f.bar.get_height (), CompareOperator.EQ, 34);
+    assert_cmpint (f.left ().get_width (), CompareOperator.EQ, 34);
+    assert_cmpint (f.right ().get_width (), CompareOperator.EQ, 34);
+    assert_cmpint (f.field ().get_width (), CompareOperator.EQ, f.bar.get_width () - 68);
     f.left ().clicked ();
     f.right ().clicked ();
     assert_cmpstr (f.take (), CompareOperator.EQ, "left;refresh;");
@@ -327,7 +338,7 @@ private void test_bar_progress (Fixture* unused) {
     spin ();
     var rect = bounds (line, f.bar);
     assert_cmpint ((int) rect.origin.x, CompareOperator.EQ, 6);
-    assert_cmpint ((int) rect.origin.y, CompareOperator.EQ, 30);
+    assert_cmpint ((int) rect.origin.y, CompareOperator.EQ, 32);
     assert_cmpint ((int) rect.size.width, CompareOperator.EQ, (f.bar.get_width () - 12) / 2);
     f.bar.set_direction (Gtk.TextDirection.RTL);
     spin ();
@@ -490,8 +501,8 @@ private void test_bar_go_and_header (Fixture* unused) {
     window.present ();
     spin ();
     assert_true (header.has_css_class ("navigation-header"));
-    assert_cmpint (header.get_height (), CompareOperator.GE, 44);
-    assert_cmpint (header.get_height (), CompareOperator.LE, 45);
+    assert_cmpint (header.get_height (), CompareOperator.GE, 46);
+    assert_cmpint (header.get_height (), CompareOperator.LE, 47);
     assert_cmpint ((int) bounds (bar, header).origin.y, CompareOperator.EQ, 6);
     // Ctrl+L
     bar.address = "abc";
@@ -551,6 +562,7 @@ public int main (string[] args) {
     add ("crumbs-input", (TestFixtureFunc) test_crumb_input);
     add ("crumbs-animation", (TestFixtureFunc) test_crumb_animation);
     add ("bar-widths", (TestFixtureFunc) test_widths);
+    add ("bar-night", (TestFixtureFunc) test_bar_night);
     add ("bar-rest", (TestFixtureFunc) test_bar_rest);
     add ("bar-progress", (TestFixtureFunc) test_bar_progress);
     add ("bar-editing", (TestFixtureFunc) test_bar_editing);
