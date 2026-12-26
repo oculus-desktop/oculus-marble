@@ -198,7 +198,7 @@ public class FileColumns : Gtk.Widget, FileView {
         filecolumns viewport { background: none; }
         filecolumns separator {
             min-width: 1px; margin: 0; padding: 0;
-            background: color-mix(in srgb, var(--fg-color, @text_color) 35%, var(--bg-level-1, @base_color));
+            background: color-mix(in srgb, black 29%, var(--bg-level-1, @base_color));
         }
         filecolumns label.empty {
             background-color: var(--bg-level-1, @base_color); font-size: 16pt; font-weight: 300;
