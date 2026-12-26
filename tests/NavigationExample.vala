@@ -145,6 +145,61 @@ private class Example : Gtk.Application {
         return made;
     }
 
+    // One of the file manager's header buttons, its middle where the original has it
+    private static Gtk.Button tool (string icon, int size, int width, int before) {
+        var made = new Gtk.Button () { child = new Gtk.Image.from_icon_name (icon) { pixel_size = size } };
+        made.add_css_class ("flat");
+        made.add_css_class ("tool");
+        made.width_request = width;
+        made.margin_start = before;
+        made.valign = Gtk.Align.CENTER;
+        return made;
+    }
+
+    // Close, back, forward, the three views, the path, settings and maximise, as the original lays them out
+    private void build_files_header (bool dark) {
+        var header = new Gtk.HeaderBar () { title_widget = bar, show_title_buttons = false };
+        header.pack_start (tool ("window-close-symbolic", 16, 24, 0));
+        var back = tool ("go-previous-symbolic", 24, 38, 16);
+        var forward = tool ("go-next-symbolic", 24, 38, 0);
+        back.sensitive = forward.sensitive = false;
+        header.pack_start (back);
+        header.pack_start (forward);
+        var views = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { margin_start = 3, valign = Gtk.Align.CENTER };
+        views.add_css_class ("linked");
+        views.add_css_class ("views");
+        Gtk.ToggleButton? first = null;
+        foreach (unowned var icon in new string[] { "view-grid-symbolic", "view-list-symbolic",
+                                                    "view-column-symbolic" }) {
+            var view = new Gtk.ToggleButton () { icon_name = icon, group = first };
+            first = first ?? view;
+            views.append (view);
+        }
+        ((Gtk.ToggleButton) views.get_first_child ().get_next_sibling ()).active = true;
+        header.pack_start (views);
+        // Packed from the end
+        var maximise = tool ("window-maximize-symbolic", 16, 24, 0);
+        var settings = tool ("open-menu", 24, 30, 0);
+        settings.margin_end = 20;
+        header.pack_end (maximise);
+        header.pack_end (settings);
+        bar.margin_start = 18;
+        bar.margin_end = 3;
+        window.titlebar = header;
+        style ("""
+            headerbar, headerbar.navigation-header { min-height: 44px; padding: 0; box-shadow: none;
+                background: linear-gradient(to bottom, %s, %s); border-bottom: 1px solid %s; }
+            headerbar > windowhandle > box, headerbar.navigation-header > windowhandle > box {
+                min-height: 44px; padding: 0 7px; border-spacing: 0; }
+            headerbar > windowhandle > box > .start, headerbar > windowhandle > box > .end { border-spacing: 0; }
+            headerbar button.tool { padding: 0; min-width: 0; min-height: 30px; color: %s; }
+            headerbar button.tool:disabled { color: #999999; opacity: 1; filter: none; }
+            headerbar button.tool:disabled > image { opacity: 1; filter: none; }
+            headerbar .views > button { padding: 0; min-width: 24px; min-height: 24px; }
+        """.printf (dark ? "#323232" : "#e5e5e5", dark ? "#2b2b2b" : "#e0e0e0", dark ? "#1f1f1f" : "#b9b9b9",
+                    dark ? "#eeeeee" : "#333333"));
+    }
+
     private void build_window (bool dark) {
         if (files) {
             bar.content = crumbs;
@@ -153,7 +208,15 @@ private class Example : Gtk.Application {
             bar.left_activated.connect (bar.start_search);
             bar.select_all_on_click = false;
             bar.keep_buttons_while_editing = true;
-            bar.address = "/home/user/Documents/Travel/Tickets";
+            bar.address = "/home/user/Documents";
+            bar.fill_header = true;
+            crumbs.set_crumbs ({ crumb ("home", "go-home-symbolic"),
+                                 crumb ("Documents", "folder-documents-symbolic") });
+            build_files_header (dark);
+            canvas = window;
+            window.child = new Gtk.Label ("Page") { focusable = true };
+            window.set_default_size (1000, 600);
+            return;
         } else {
             bar.left_tooltip = "Site Menu";
             bar.address = address;

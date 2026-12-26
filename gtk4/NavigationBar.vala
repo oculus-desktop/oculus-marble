@@ -23,6 +23,8 @@ public class NavigationBar : Gtk.Widget {
     /** What is kept free beside a bar off the header's centre: in the centre, and filling the room between the buttons */
     private const int CENTRE_SPACING = 11;
     private const int FILL_SPACING = 12;
+    /** More than any header: asked for by a bar that is to have all the room */
+    private const int ALL_ROOM = 8192;
     /** The loading overlay: a pill this far in from the bar's ends, its trough as far in again */
     private const int OSD_INSET = 6;
     private const int OSD_HEIGHT = 21;
@@ -50,6 +52,11 @@ public class NavigationBar : Gtk.Widget {
     public bool select_all_on_click { get; set; default = true; }
     /** Keeps the buttons while editing, the right one becoming a go button, instead of the field taking the whole bar */
     public bool keep_buttons_while_editing { get; set; default = false; }
+    /**
+     * Fills all the room it is given, such as what a header bar's buttons leave, as a file manager's path bar does,
+     * instead of being centred and no wider than {@link MAXIMUM_WIDTH}. The gaps beside it are the header's
+     */
+    public bool fill_header { get; set; default = false; }
     public string placeholder { get; set; default = ""; }
     public string search_placeholder { get; set; default = ""; }
     public bool editing { get; private set; default = false; }
@@ -416,7 +423,12 @@ public class NavigationBar : Gtk.Widget {
         notify["placeholder"].connect (update);
         notify["root"].connect (on_root_changed);
         notify["keep-buttons-while-editing"].connect (update);
+        notify["fill-header"].connect (on_fill_header);
         update ();
+    }
+
+    private void on_fill_header () {
+        queue_resize ();
     }
 
     private Gtk.Box overlay (string style) {
@@ -502,6 +514,11 @@ public class NavigationBar : Gtk.Widget {
 
     // Only a header bar has a centre to keep to; elsewhere the bar is centred in its allocation
     private void arrange (int room, out int x, out int width) {
+        if (fill_header) {
+            x = 0;
+            width = room;
+            return;
+        }
         var header = get_ancestor (typeof (Gtk.HeaderBar));
         Graphene.Point origin = { 0, 0 };
         if (header != null && compute_point (header, { 0, 0 }, out origin)) {
@@ -798,7 +815,7 @@ public class NavigationBar : Gtk.Widget {
         bar.measure (orientation, -1, out child_minimum, out child_natural, null, null);
         if (orientation == Gtk.Orientation.HORIZONTAL) {
             minimum = int.max (MINIMUM_WIDTH, child_minimum);
-            natural = FULL_ROOM;
+            natural = fill_header ? ALL_ROOM : FULL_ROOM;
         } else {
             minimum = natural = int.max (HEIGHT, child_minimum);
         }

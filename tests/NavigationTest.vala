@@ -335,6 +335,48 @@ private void test_header_bar (Fixture* unused) {
     window.destroy ();
 }
 
+/** As a file manager has it: all the room between the buttons, however wide */
+private void test_fill_header (Fixture* unused) {
+    var bar = new Marble.NavigationBar ();
+    var start = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { width_request = 100 };
+    var end = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { width_request = 60 };
+    var header = new Gtk.HeaderBar () { title_widget = bar, show_title_buttons = false };
+    header.pack_start (start);
+    header.pack_end (end);
+    var window = new Gtk.Window () { titlebar = header };
+    window.set_default_size (1100, 200);
+    window.present ();
+    spin ();
+    var parts = child (bar, 0);
+    assert_cmpint ((int) bounds (parts, header).size.width, CompareOperator.LT, 860);
+
+    bar.fill_header = true;
+    spin ();
+    var rect = bounds (parts, header);
+    var before = bounds (start, header);
+    var after = bounds (end, header);
+    // Nothing but the header's own spacing on either side
+    assert_cmpint ((int) (rect.origin.x - before.origin.x - before.size.width), CompareOperator.LE, 12);
+    assert_cmpint ((int) (after.origin.x - rect.origin.x - rect.size.width), CompareOperator.LE, 12);
+
+    window.set_default_size (700, 200);
+    spin (300);
+    assert_cmpint ((int) bounds (parts, header).size.width, CompareOperator.EQ, bar.get_width ());
+    assert_cmpint (bar.get_width (), CompareOperator.GT, 450);
+    bar.fill_header = false;
+    spin ();
+    assert_false (bar.fill_header);
+    window.destroy ();
+
+    // Past the clamp's maximum, outside a header
+    var wide = new Marble.NavigationBar () { fill_header = true };
+    int natural;
+    wide.measure (Gtk.Orientation.HORIZONTAL, -1, null, out natural, null, null);
+    assert_cmpint (natural, CompareOperator.GT, 4000);
+    wide.allocate (1500, 27, -1, null);
+    assert_cmpint ((int) bounds (child (wide, 0), wide).size.width, CompareOperator.EQ, 1500);
+}
+
 private void test_bar_night (Fixture* unused) {
     var f = new Fixture ();
     Adw.StyleManager.get_default ().color_scheme = Adw.ColorScheme.FORCE_DARK;
@@ -662,6 +704,7 @@ public int main (string[] args) {
     add ("bar-widths", (TestFixtureFunc) test_widths);
     add ("header-widths", (TestFixtureFunc) test_header_widths);
     add ("header-bar", (TestFixtureFunc) test_header_bar);
+    add ("fill-header", (TestFixtureFunc) test_fill_header);
     add ("bar-night", (TestFixtureFunc) test_bar_night);
     add ("bar-rest", (TestFixtureFunc) test_bar_rest);
     add ("bar-look", (TestFixtureFunc) test_bar_look);
