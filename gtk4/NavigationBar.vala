@@ -6,20 +6,24 @@
 namespace Marble {
 
 /**
- * The address or path bar of a header bar: a button, a field and a refresh button as one pill. At rest the field shows
+ * The address or path bar of a header bar: a button, a field and a refresh button, linked and bevelled. At rest the field shows
  * the application's own widget ({@link content}); while edited it is an entry that takes the whole bar. What the text
  * means, what is suggested for it and what the buttons do is the application's.
  */
 public class NavigationBar : Gtk.Widget {
-    public const int HEIGHT = 34;
+    public const int HEIGHT = 27;
     public const int MINIMUM_WIDTH = 254;
     /** Up to here the bar is as wide as the room it has */
     public const int TIGHTENING_WIDTH = 560;
     public const int MAXIMUM_WIDTH = 860;
     /** The room in which the bar reaches its maximum */
     private const int FULL_ROOM = TIGHTENING_WIDTH + 3 * (MAXIMUM_WIDTH - TIGHTENING_WIDTH);
-    private const int LINE_INSET = 6;
-    private const int POPOVER_GAP = 6;
+    /** The loading overlay: a pill this far in from the bar's ends, its trough as far in again */
+    private const int OSD_INSET = 6;
+    private const int OSD_HEIGHT = 21;
+    private const int TROUGH_Y = 6;
+    private const int TROUGH_HEIGHT = 9;
+    private const int POPOVER_GAP = 7;
 
     /** The left button was clicked, and it has no {@link left_popover} */
     public signal void left_activated ();
@@ -112,12 +116,12 @@ public class NavigationBar : Gtk.Widget {
     }
 
     private double _progress = 0;
-    /** The part of the progress line that is filled, 0 (no line) to 1 */
+    /** The part of the progress bar, drawn over the top of the bar, that is filled: 0 (no progress bar) to 1 */
     public double progress {
         get { return _progress; }
         set {
             _progress = value.clamp (0, 1);
-            line.visible = _progress > 0;
+            osd.visible = trough.visible = fill.visible = _progress > 0;
             queue_allocate ();
         }
     }
@@ -149,7 +153,9 @@ public class NavigationBar : Gtk.Widget {
     private Gtk.Button left_button;
     private Gtk.Button right_button;
     private Gtk.Entry entry;
-    private Gtk.Box line;
+    private Gtk.Box osd;
+    private Gtk.Box trough;
+    private Gtk.Box fill;
     private Gtk.Label ghost;
     private Gtk.Text entry_text;
     private string start_text = "";
@@ -175,58 +181,164 @@ public class NavigationBar : Gtk.Widget {
         }
     }
 
-    // The colours are the reference's own, light and dark ("night"), not the theme's: the bar is to look the same under
-    // any theme. Spacing is set to nothing first, so that no theme's padding moves anything
+    // The look is the desktop theme's (elementary's), drawn here because applications run another theme. The greys are
+    // fixed, light and dark ("night"); everything coloured is made from the system's accent, which Granite gives as
+    // --accent-color. Spacing is set to nothing first, so that no theme's padding moves anything
     private const string CSS = """
         navigationbar, navigationbar > box, navigationbar .nav-part, navigationbar .nav-field > box,
-        navigationbar .nav-part > image, navigationbar entry.nav-entry, navigationbar .nav-line {
+        navigationbar .nav-part > image, navigationbar entry.nav-entry {
             margin: 0; padding: 0; border: none; border-spacing: 0; min-width: 0; min-height: 0; box-shadow: none;
         }
-        navigationbar { font-weight: normal; }
+        navigationbar {
+            font-weight: normal;
+            --nav-accent: var(--accent-color, @accent_color);
+            /* The accent at one lightness, whichever it is, and no stronger than shows at that lightness */
+            --nav-ring: oklab(from var(--nav-accent) 0.73 calc(a * 0.905 - 0.0124) max(b, -0.127));
+        }
         navigationbar .nav-part {
-            background: #ebebeb; color: #2f2f33; border-radius: 0; outline-offset: -2px; transition: none;
-            text-shadow: none; -gtk-icon-shadow: none; font-weight: normal; opacity: 1; filter: none;
+            background: #fbfbfb; background-clip: padding-box; border-radius: 0; outline-offset: -3px;
+            transition: none; text-shadow: none; font-weight: normal; opacity: 1; filter: none;
+            -gtk-icon-shadow: none; color: #333333; transform: none;
+            background-image: linear-gradient(to bottom, #fbfbfb 13px, #fafafa 13px, #fafafa 24px, #fbfbfb 24px);
+            background-origin: padding-box;
+            border-top: 1px solid #c8c8c8; border-bottom: 1px solid #c8c8c8;
+            box-shadow: inset 0 1px #fcfcfc, 0 1px rgba(0, 0, 0, 0.14);
         }
-        navigationbar button.nav-part { min-width: 34px; min-height: 34px; -gtk-icon-size: 16px; }
-        navigationbar .nav-part:hover { background: #e1e1e1; }
-        navigationbar button.nav-part:active { background: #c2c2c3; }
-        navigationbar button.nav-part:disabled { background: #fafafa; color: #c1c1c2; }
+        navigationbar button.nav-part {
+            min-width: 24px; min-height: 25px; -gtk-icon-size: 16px;
+            border-left: 1px solid #c8c8c8; border-right: 1px solid #c8c8c8;
+        }
+        navigationbar .nav-field { color: #969696; }
+        navigationbar .nav-field breadcrumbs { color: #333333; }
+        navigationbar .nav-start:dir(ltr), navigationbar .nav-end:dir(rtl) { border-radius: 3px 0 0 3px; }
+        navigationbar .nav-end:dir(ltr), navigationbar .nav-start:dir(rtl) { border-radius: 0 3px 3px 0; }
+        navigationbar button.nav-part:disabled { color: #c9c9c9; }
         navigationbar button.nav-part:disabled > image { opacity: 1; filter: none; }
-        navigationbar .nav-start:dir(ltr), navigationbar .nav-end:dir(rtl) { border-radius: 9px 0 0 9px; }
-        navigationbar .nav-end:dir(ltr), navigationbar .nav-start:dir(rtl) { border-radius: 0 9px 9px 0; }
-        navigationbar .nav-field.editing { background: #ebebeb; box-shadow: inset 0 0 0 2px #77a5d4; }
-        navigationbar .nav-field.whole { border-radius: 9px; }
-        navigationbar .nav-dim, navigationbar entry.nav-entry > text > placeholder { color: #757578; opacity: 1; }
-        navigationbar entry.nav-entry {
-            background: none; outline: none; color: inherit; border-radius: 0; padding: 0 10px 0 9px;
+        navigationbar button.nav-part:active {
+            margin: 0; transform: none; outline: none; background: #eeeeee; background-clip: padding-box; border-color: #bebebe;
+            box-shadow: inset 0 1px #d8d8d8, inset 0 -1px #e3e3e3, inset 1px 0 #e3e3e3, inset -1px 0 #e3e3e3,
+                        0 1px #fbfbfb;
         }
-        navigationbar entry.nav-entry > image { margin: 0; -gtk-icon-size: 16px; }
+        /* The separators keep their colour */
+        navigationbar button.nav-start:active:dir(ltr), navigationbar button.nav-end:active:dir(rtl) {
+            border-right-color: #c8c8c8;
+        }
+        navigationbar button.nav-end:active:dir(ltr), navigationbar button.nav-start:active:dir(rtl) {
+            border-left-color: #c8c8c8;
+        }
+        navigationbar .nav-field.editing {
+            background: #ffffff; background-clip: padding-box; color: #333333;
+            border: 1px solid var(--nav-ring);
+            box-shadow: inset 0 1px #e8e8e8, inset 0 -1px #f3f3f3, 0 1px rgba(255, 255, 255, 0.3),
+                        0 0 0 2px color-mix(in srgb, var(--nav-ring) 30%, transparent);
+        }
+        /* One entry in place of the three, a pixel inside their outline, and lower by one with the clear icon */
+        navigationbar .nav-field.whole { border-radius: 3px; margin: 1px; }
+        navigationbar .nav-field.whole.cleared { margin-bottom: 0; }
+        navigationbar .nav-dim { color: #969696; }
+        navigationbar entry.nav-entry {
+            background: none; outline: none; color: inherit; border-radius: 0; padding: 0 4px 0 5px;
+        }
+        navigationbar entry.nav-entry > text > placeholder { color: #757575; opacity: 1; }
+        navigationbar entry.nav-entry > text > selection {
+            background-color: color-mix(in srgb, var(--nav-ring) 25%, transparent);
+            color: oklab(from var(--nav-accent) 0.44 calc(a * 0.5) calc(b * 0.5));
+        }
+        navigationbar entry.nav-entry > image { margin: 0; -gtk-icon-size: 16px; color: #666666; opacity: 1; }
         navigationbar entry.nav-entry > image.left { margin-right: 6px; }
-        navigationbar .nav-completion { opacity: 0.5; }
-        navigationbar .nav-line { background: #3584e4; min-height: 2px; }
-        navigationbar:backdrop entry.nav-entry > text > placeholder { color: #949498; }
-        navigationbar:backdrop .nav-part { background: #f0f0f1; color: #7d7d80; }
-        navigationbar:backdrop button.nav-part { color: #949498; }
-        navigationbar:backdrop button.nav-part:disabled { background: #fafafa; color: #d0d0d2; }
-        navigationbar:backdrop .nav-dim { color: #949498; }
-        navigationbar:backdrop .nav-field.editing { background: #f0f0f1; box-shadow: none; }
+        navigationbar .nav-completion { opacity: 0.5; color: #333333; }
 
-        navigationbar.night .nav-part { background: #424246; color: white; }
-        navigationbar.night .nav-part:hover { background: #4d4d51; }
-        navigationbar.night button.nav-part:active { background: #6b6b6e; }
-        navigationbar.night button.nav-part:disabled { background: #37373b; color: #737377; }
-        navigationbar.night .nav-field.editing { background: #424246; box-shadow: inset 0 0 0 2px #6189a3; }
-        navigationbar.night .nav-dim, navigationbar.night entry.nav-entry > text > placeholder { color: #aaaaac; }
-        navigationbar.night:backdrop .nav-part { background: #2d2d31; color: #858588; }
-        navigationbar.night:backdrop button.nav-part:disabled { background: #27272b; color: #4c4c50; }
-        navigationbar.night:backdrop .nav-dim,
-        navigationbar.night:backdrop entry.nav-entry > text > placeholder { color: #646467; }
-        navigationbar.night:backdrop .nav-field.editing { background: #2d2d31; box-shadow: none; }
+        /* Loading */
+        navigationbar .nav-osd {
+            background: #424242; border: 1px solid #474747; border-radius: 6px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+        }
+        navigationbar .nav-trough { background: #fbfbfb; border: 1px solid #c8c8c8; border-radius: 2px; }
+        navigationbar .nav-fill {
+            border: 1px solid oklab(from var(--nav-accent) 0.62 a b); border-radius: 2px;
+            background-image: linear-gradient(to bottom, oklab(from var(--nav-accent) 0.83 a b),
+                                              oklab(from var(--nav-accent) 0.76 a b));
+        }
 
-        navigationbar popover.nav-popover > contents { padding: 7px 0; border: none; border-radius: 15px;
-            box-shadow: 0 1px 5px rgba(0, 0, 0, 0.09), 0 0 0 1px rgba(0, 0, 0, 0.05); }
+        /* The window unfocused */
+        navigationbar:backdrop .nav-part {
+            background: #fbfbfb; background-clip: padding-box; border-color: #e1e1e1; color: #979797;
+            box-shadow: inset 0 1px #fcfcfc, 0 1px rgba(0, 0, 0, 0.072);
+        }
+        navigationbar:backdrop .nav-field, navigationbar:backdrop .nav-field .nav-dim,
+        navigationbar:backdrop .nav-field breadcrumbs,
+        navigationbar:backdrop entry.nav-entry > text > placeholder { color: #c9c9c9; }
+        navigationbar:backdrop button.nav-part:disabled { color: #e1e1e1; }
+
+        navigationbar.night .nav-part {
+            background: #444444; background-clip: padding-box; color: #ffffff; border-color: #242424;
+            background-image: linear-gradient(to bottom, #474747 3px, #414141 23px, #474747 24px);
+            box-shadow: inset 0 1px rgba(255, 255, 255, 0.06), inset 1px 0 rgba(255, 255, 255, 0.015),
+                        inset -1px 0 rgba(255, 255, 255, 0.015), 0 1px rgba(0, 0, 0, 0.14);
+        }
+        navigationbar.night button.nav-part { -gtk-icon-shadow: 0 1px rgba(0, 0, 0, 0.6); }
+        navigationbar.night .nav-field { color: #a2a2a2; }
+        navigationbar.night .nav-field breadcrumbs, navigationbar.night .nav-completion { color: #ffffff; }
+        navigationbar.night .nav-dim { color: #a2a2a2; }
+        navigationbar.night button.nav-part:disabled { color: #666666; }
+        navigationbar.night button.nav-part:active {
+            background: #2b2b2b; background-clip: padding-box; border-color: #1e1e1e;
+            box-shadow: inset 0 1px #272727, inset 0 -1px #292929, inset 1px 0 #292929, inset -1px 0 #292929,
+                        0 1px #3f3f3f;
+        }
+        navigationbar.night button.nav-start:active:dir(ltr), navigationbar.night button.nav-end:active:dir(rtl) {
+            border-right-color: #242424;
+        }
+        navigationbar.night button.nav-end:active:dir(ltr), navigationbar.night button.nav-start:active:dir(rtl) {
+            border-left-color: #242424;
+        }
+        navigationbar.night .nav-field.editing {
+            background: #3a3a3a; background-clip: padding-box; color: #ffffff; border: 1px solid #242424;
+            box-shadow: inset 0 1px #343434, inset 0 -1px #373737, 0 1px rgba(255, 255, 255, 0.07),
+                        0 0 0 2px color-mix(in srgb, var(--nav-ring) 27%, transparent);
+        }
+        navigationbar.night entry.nav-entry > text > placeholder { color: #a2a2a2; }
+        navigationbar.night entry.nav-entry > text > selection {
+            background-color: color-mix(in srgb, var(--nav-accent) 42%, transparent);
+            color: oklab(from var(--nav-accent) 0.93 calc(a * 0.3) calc(b * 0.3));
+        }
+        navigationbar.night entry.nav-entry > image { color: #cecece; }
+        navigationbar.night .nav-osd { background: #eaeaea; border-color: #ededed; }
+        navigationbar.night .nav-trough { background: #454545; border-color: #525252; }
+        navigationbar.night:backdrop .nav-part {
+            background: #404040; background-clip: padding-box; border-color: #2b2b2b; color: #999999;
+            background-image: linear-gradient(to bottom, #404040, #3f3f3f);
+            box-shadow: inset 0 1px #454545, 0 1px rgba(0, 0, 0, 0.08);
+        }
+        navigationbar.night:backdrop .nav-field, navigationbar.night:backdrop .nav-field .nav-dim,
+        navigationbar.night:backdrop .nav-field breadcrumbs,
+        navigationbar.night:backdrop entry.nav-entry > text > placeholder { color: #6c6c6c; }
+        navigationbar.night:backdrop button.nav-part:disabled { color: #4d4d4d; }
+        /* An entry in an unfocused window keeps its shape and loses the glow */
+        navigationbar:backdrop .nav-field.editing { border: 1px solid #e1e1e1; box-shadow: none; }
+        navigationbar.night:backdrop .nav-field.editing { border: 1px solid #2b2b2b; box-shadow: none; }
+
+        /* The popover, and a list box of suggestions in it */
+        navigationbar popover.nav-popover > contents {
+            padding: 6px 0; border: 1px solid rgba(0, 0, 0, 0.2); border-radius: 4px; background: #fafafa;
+            color: #333333; box-shadow: inset 0 -1px #fbfbfb, 0 3px 6px rgba(0, 0, 0, 0.3);
+        }
+        navigationbar popover.nav-popover list { background: none; color: inherit; }
+        navigationbar popover.nav-popover list > row {
+            margin: 0; padding: 0; border: none; border-radius: 0; background: none; color: inherit;
+            box-shadow: none; outline: none; transition: none;
+        }
+        navigationbar popover.nav-popover list > row:hover { background: #f2f2f2; }
+        navigationbar popover.nav-popover list > row:selected { background: #e6e6e6; color: inherit; }
+        navigationbar.night popover.nav-popover > contents {
+            border-color: #202020; background: #333333; color: #ffffff;
+            box-shadow: inset 0 -1px #3b3b3b, 0 3px 6px rgba(0, 0, 0, 0.3);
+        }
+        navigationbar.night popover.nav-popover list > row:hover { background: #3b3b3b; }
+        navigationbar.night popover.nav-popover list > row:selected { background: #474747; }
+
         headerbar.navigation-header, headerbar.navigation-header > windowhandle > box {
-            min-height: 46px; padding-top: 0; padding-bottom: 0;
+            min-height: 40px; padding-top: 0; padding-bottom: 0;
         }
     """;
 
@@ -277,9 +389,10 @@ public class NavigationBar : Gtk.Widget {
         ghost = new Gtk.Label ("") { can_target = false, visible = false, xalign = 0 };
         ghost.add_css_class ("nav-completion");
         ghost.set_parent (this);
-        line = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { can_target = false, visible = false };
-        line.add_css_class ("nav-line");
-        line.set_parent (this);
+        // The loading overlay, over the parts
+        osd = overlay ("nav-osd");
+        trough = overlay ("nav-trough");
+        fill = overlay ("nav-fill");
 
         suggestions = new Gtk.Popover () {
             autohide = false, has_arrow = false, position = Gtk.PositionType.BOTTOM, can_focus = false
@@ -297,6 +410,13 @@ public class NavigationBar : Gtk.Widget {
         notify["root"].connect (on_root_changed);
         notify["keep-buttons-while-editing"].connect (update);
         update ();
+    }
+
+    private Gtk.Box overlay (string style) {
+        var box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { can_target = false, visible = false };
+        box.add_css_class (style);
+        box.set_parent (this);
+        return box;
     }
 
     // Light text means a dark theme, which a style sheet cannot tell by itself. The bar's own node takes the
@@ -322,7 +442,9 @@ public class NavigationBar : Gtk.Widget {
             suggestions.unparent ();
             bar.unparent ();
             ghost.unparent ();
-            line.unparent ();
+            osd.unparent ();
+            trough.unparent ();
+            fill.unparent ();
             bar = null;
         }
         base.dispose ();
@@ -449,10 +571,19 @@ public class NavigationBar : Gtk.Widget {
         } else {
             field.remove_css_class ("editing");
         }
+        mark_cleared ();
         if (whole) {
             field.add_css_class ("whole");
         } else {
             field.remove_css_class ("whole");
+        }
+    }
+
+    private void mark_cleared () {
+        if (editing && entry.secondary_icon_name != null) {
+            field.add_css_class ("cleared");
+        } else {
+            field.remove_css_class ("cleared");
         }
     }
 
@@ -530,6 +661,7 @@ public class NavigationBar : Gtk.Widget {
         modified = true;
         completion = null;
         entry.secondary_icon_name = entry.text != "" ? "edit-clear-symbolic" : null;
+        mark_cleared ();
         text_edited (entry.text);
     }
 
@@ -552,7 +684,7 @@ public class NavigationBar : Gtk.Widget {
         if (!select_all_on_click) {
             int index, trailing;
             var layout = entry.create_pango_layout (entry.text);
-            layout.xy_to_index ((int) (x - 9) * Pango.SCALE, 0, out index, out trailing);
+            layout.xy_to_index ((int) (x - 7) * Pango.SCALE, 0, out index, out trailing);
             entry.set_position (entry.text.substring (0, index).char_count () + trailing);
         }
     }
@@ -607,7 +739,8 @@ public class NavigationBar : Gtk.Widget {
     }
 
     private void fit_suggestions () {
-        suggestions.child.width_request = bar_width;
+        // Inside the outline
+        suggestions.child.width_request = bar_width - 2;
     }
 
     private bool on_fit () {
@@ -637,11 +770,14 @@ public class NavigationBar : Gtk.Widget {
         bar_x = (width - bar_width) / 2;
         bar.allocate_size ({ bar_x, 0, bar_width, height }, -1);
 
-        if (line.visible) {
-            int filled = (int) Math.round ((bar_width - 2 * LINE_INSET) * progress);
-            int x = get_direction () == Gtk.TextDirection.RTL ? bar_x + bar_width - LINE_INSET - filled
-                                                               : bar_x + LINE_INSET;
-            line.allocate_size ({ x, height - 2, filled, 2 }, -1);
+        if (osd.visible) {
+            osd.allocate_size ({ bar_x + OSD_INSET, 0, bar_width - 2 * OSD_INSET, OSD_HEIGHT }, -1);
+            int room = bar_width - 4 * OSD_INSET;
+            int left = bar_x + 2 * OSD_INSET;
+            trough.allocate_size ({ left, TROUGH_Y, room, TROUGH_HEIGHT }, -1);
+            int filled = (int) Math.round (room * progress);
+            fill.allocate_size ({ get_direction () == Gtk.TextDirection.RTL ? left + room - filled : left, TROUGH_Y,
+                                  filled, TROUGH_HEIGHT }, -1);
         }
         if (ghost.visible) {
             Graphene.Rect caret;

@@ -5,9 +5,11 @@
 
 // Marble.NavigationBar and Breadcrumbs in a window, for trying them by hand:
 //   navigation-example [--files]
-// or one of them alone at the reference programs' sizes, saved as a picture:
-//   navigation-example --state=rest|page|focus|loading|hover|crumbs|shrunk --shot=FILE
-// SCHEME=dark for the dark colours; ELEMENTARY=1 for the elementary stylesheet alone
+// or one state of them as the reference shots have it, saved as a picture:
+//   navigation-example --state=STATE --shot=FILE
+// STATE: rest, focused, typing, row-sel, row-hover, loading, unfocused, press-left, press-right, empty-focused,
+// crumbs, shrunk or window. SCHEME=dark for the dark colours; ACCENT=#rrggbb as the system's accent would be;
+// TEXT the address shown; ELEMENTARY=1 for the elementary stylesheet alone
 
 private class Example : Gtk.Application {
     private string state = "";
@@ -17,6 +19,8 @@ private class Example : Gtk.Application {
     private Marble.Breadcrumbs crumbs;
     private Gtk.Window window;
     private Gtk.Widget canvas;
+    private Gtk.ListBox list;
+    private string address;
 
     public Example (string[] args) {
         Object (flags: ApplicationFlags.NON_UNIQUE);
@@ -56,6 +60,14 @@ private class Example : Gtk.Application {
             settings.gtk_application_prefer_dark_theme = dark;
         }
 
+        settings.gtk_icon_theme_name = "elementary";
+        address = Environment.get_variable ("TEXT") ?? "http://127.0.0.1:8765/a/page/of/this/computer.html";
+        // As Granite sets the property from the system's accent
+        var accent = Environment.get_variable ("ACCENT");
+        if (accent != null) {
+            style (":root { --accent-color: %s; }".printf (accent));
+        }
+
         crumbs = new Marble.Breadcrumbs ();
         if (state == "shrunk") {
             crumbs.set_crumbs ({ crumb ("home", "go-home-symbolic"), crumb ("Alpha project folder"),
@@ -74,7 +86,7 @@ private class Example : Gtk.Application {
 
         window = new Gtk.Window () { application = this };
         if (shot == null || state == "window") {
-            build_window ();
+            build_window (dark);
         } else {
             build_canvas (dark);
         }
@@ -84,31 +96,32 @@ private class Example : Gtk.Application {
         }
     }
 
-    // Suggestions as the browser lists them
-    private static Gtk.Widget rows () {
-        var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-        string[] titles = { "xlocal — DuckDuckGo Search Suggestion", "local chat — DuckDuckGo Search Suggestion",
-                            "Bing", "DuckDuckGo", "Google" };
-        string[] urls = { "", "", "https://www.bing.com/search?q=xlocal", "https://duckduckgo.com/?q=xlocal&kd=-1",
-                          "https://www.google.com/search?q=xlocal" };
+    private static void style (string rules) {
+        var css = new Gtk.CssProvider ();
+        css.load_from_string (rules);
+        Gtk.StyleContext.add_provider_for_display (Gdk.Display.get_default (), css,
+                                                   Gtk.STYLE_PROVIDER_PRIORITY_USER);
+    }
+
+    // Suggestions as the browser lists them: 52 high, the icon's middle 20 in, the text 35 in
+    private Gtk.Widget rows () {
+        list = new Gtk.ListBox ();
+        string[] titles = { "Bing", "DuckDuckGo", "Google" };
+        string[] urls = { "https://www.bing.com/search?q=loc", "https://duckduckgo.com/?q=loc&kd=-1",
+                          "https://www.google.com/search?q=loc" };
         for (int i = 0; i < titles.length; i++) {
-            var row = new Gtk.Grid () { column_spacing = 6, height_request = urls[i] == "" ? 34 : 50 };
+            var row = new Gtk.Grid () { column_spacing = 7, row_spacing = 2, height_request = 52 };
             row.attach (new Gtk.Image.from_icon_name ("web-browser-symbolic") {
-                pixel_size = 16, margin_start = 18, valign = urls[i] == "" ? Gtk.Align.CENTER : Gtk.Align.START,
-                margin_top = urls[i] == "" ? 0 : 7
+                pixel_size = 16, margin_start = 12, margin_top = 7, valign = Gtk.Align.START
             }, 0, 0);
-            var text = new Gtk.Box (Gtk.Orientation.VERTICAL, 2) { valign = Gtk.Align.CENTER, vexpand = true };
-            text.append (new Gtk.Label (titles[i]) { xalign = 0, ellipsize = Pango.EllipsizeMode.END });
-            if (urls[i] != "") {
-                var url = new Gtk.Label (urls[i]) { xalign = 0 };
-                url.add_css_class ("dim-label");
-                url.add_css_class ("caption");
-                text.append (url);
-            }
-            row.attach (text, 1, 0);
-            box.append (row);
+            row.attach (new Gtk.Label (titles[i]) { xalign = 0, margin_top = 8 }, 1, 0);
+            var url = new Gtk.Label (urls[i]) { xalign = 0 };
+            url.add_css_class ("url");
+            row.attach (url, 1, 1);
+            list.append (row);
         }
-        return box;
+        style (".url { opacity: 0.72; }");
+        return list;
     }
 
     private void on_crumb (int index, Gdk.ModifierType modifiers) {
@@ -119,7 +132,15 @@ private class Example : Gtk.Application {
         crumbs.set_crumbs (kept);
     }
 
-    private void build_window () {
+    // The buttons beside the bar as the reference has them: flat, 30 apart, the window's bare and 24 apart
+    private static Gtk.Button button (string icon) {
+        var made = new Gtk.Button.from_icon_name (icon);
+        made.add_css_class ("flat");
+        made.add_css_class ("beside");
+        return made;
+    }
+
+    private void build_window (bool dark) {
         if (files) {
             bar.content = crumbs;
             bar.left_icon_name = "system-search-symbolic";
@@ -130,88 +151,142 @@ private class Example : Gtk.Application {
             bar.address = "/home/user/Documents/Travel/Tickets";
         } else {
             bar.left_tooltip = "Site Menu";
-            bar.address = "http://127.0.0.1:8765/";
-            bar.content = new Gtk.Label ("Not Secure — 127.0.0.1<span alpha='60%'>:8765</span>") {
-                use_markup = true, ellipsize = Pango.EllipsizeMode.END
-            };
+            bar.address = address;
+            bar.content = summary ();
         }
-        var header = new Gtk.HeaderBar () { title_widget = bar };
-        header.pack_start (new Gtk.Button.from_icon_name ("go-previous-symbolic"));
-        header.pack_start (new Gtk.Button.from_icon_name ("go-next-symbolic"));
-        header.pack_end (new Gtk.Button.from_icon_name ("open-menu-symbolic"));
+        style ("""
+            headerbar { background: %s; box-shadow: none; border-bottom: 1px solid %s; padding: 0; }
+            headerbar > windowhandle > box { padding: 0 6px 0 3px; }
+            headerbar > windowhandle > box > .start, headerbar > windowhandle > box > .end { border-spacing: 0; }
+            headerbar button.beside, headerbar windowcontrols > button {
+                margin: 0; padding: 0; min-width: 30px; min-height: 30px; border: none; background: none;
+                box-shadow: none; color: %s; -gtk-icon-size: 16px;
+            }
+            headerbar windowcontrols { border-spacing: 0; margin-left: 21px; }
+            headerbar windowcontrols > button { min-width: 24px; }
+            headerbar windowcontrols > button > image {
+                margin: 0; padding: 0; min-width: 16px; min-height: 16px; background: none; box-shadow: none;
+            }
+        """.printf (dark ? "#333333" : "#fafafa", dark ? "#282828" : "#d0d0d0", dark ? "#ffffff" : "#333333"));
+        var header = new Gtk.HeaderBar () { title_widget = bar, decoration_layout = ":minimize,maximize,close" };
+        // The room the reference leaves between the bar and the buttons
+        bar.margin_start = 31;
+        bar.margin_end = 30;
+        var back = button ("go-previous-symbolic");
+        var forward = button ("go-next-symbolic");
+        back.sensitive = forward.sensitive = false;
+        header.pack_start (back);
+        header.pack_start (forward);
+        header.pack_start (button ("list-add-symbolic"));
+        header.pack_end (button ("open-menu-symbolic"));
+        header.pack_end (button ("user-bookmarks-symbolic"));
+        header.pack_end (button ("view-grid-symbolic"));
         window.titlebar = header;
         canvas = window;
         window.child = new Gtk.Label ("Page") { focusable = true };
         window.set_default_size (1024, 600);
     }
 
+    private Gtk.Label summary () {
+        return new Gtk.Label (address) {
+            xalign = 0, ellipsize = Pango.EllipsizeMode.END, margin_start = 7, margin_end = 7
+        };
+    }
+
+    private bool popover_state () {
+        return state == "typing" || state == "row-sel" || state == "row-hover";
+    }
+
     private void build_canvas (bool dark) {
         var fixed = new Gtk.Fixed ();
-        fixed.add_css_class ("view");
         if (state == "crumbs" || state == "shrunk") {
+            fixed.add_css_class ("view");
             // The reference's field: 673 wide, 22 high inside its border
             crumbs.set_size_request (state == "shrunk" ? 520 : 300, 22);
             fixed.put (crumbs, 0, 4);
+            window.set_default_size (700, 60);
         } else {
-            // The browser's bar in a 1024 wide window: 464×34
-            bar.set_size_request (464, -1);
-            if (state != "rest" && state != "focus" && state != "backdrop-focus" && state != "popover") {
-                bar.content = new Gtk.Label ("Not Secure — 127.0.0.1<span alpha='60%'>:8765</span>") { use_markup = true };
-                bar.loading = state == "loading";
-                bar.progress = state == "loading" ? 0.11 : 0;
-            } else {
-                bar.can_refresh = false;
+            // The reference's header from 264 to 920 of its 1280, the bar 642 wide from 7 in and 6 down
+            int room = 642;
+            while (Marble.NavigationBar.width_for (room) < 642) {
+                room++;
             }
-            fixed.put (bar, 8, 8);
-            // The reference's header colour behind it
-            var behind = state.has_prefix ("backdrop") ? (dark ? "#222226" : "#fafafb") : (dark ? "#2e2e32" : "#ffffff");
-            var css = new Gtk.CssProvider ();
-            css.load_from_string (".canvas { background: %s; }".printf (behind));
-            Gtk.StyleContext.add_provider_for_display (Gdk.Display.get_default (), css,
-                                                       Gtk.STYLE_PROVIDER_PRIORITY_USER);
-            fixed.add_css_class ("canvas");
+            bar.set_size_request (room, -1);
+            if (state == "empty-focused") {
+                bar.can_refresh = false;
+            } else {
+                bar.address = address;
+                bar.content = summary ();
+                bar.progress = state == "loading" ? 0.108 : 0;
+            }
+            var header = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+            header.add_css_class ("header");
+            header.set_size_request (656, 40);
+            var page = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+            page.add_css_class ("page");
+            page.set_size_request (656, 170);
+            fixed.put (header, 0, 0);
+            fixed.put (page, 0, 40);
+            fixed.put (bar, 7 - (room - 642) / 2, 6);
+            style ("""
+                .header { background: %s; box-shadow: inset 0 1px %s, inset 0 -1px %s; border-bottom: 1px solid %s; }
+                .page { background: #808080; }
+            """.printf (dark ? "#333333" : "#fafafa", dark ? "#3f3f3f" : "#fbfbfb", dark ? "#3b3b3b" : "#fbfbfb", dark ? "#333333" : "#6c6c6c"));
+            window.set_default_size (700, popover_state () ? 260 : 60);
         }
         canvas = fixed;
         window.child = fixed;
         window.decorated = false;
-        window.set_default_size (700, state == "popover" ? 300 : 60);
     }
 
+    private Gtk.Entry entry () {
+        return (Gtk.Entry) bar.get_first_child ().get_first_child ().get_next_sibling ().get_last_child ();
+    }
+
+    // Puts the bar in the state, one step a frame or so
     private bool save () {
-        if (state == "focus") {
-            bar.start_editing ();
-            state = "";
-            return Source.CONTINUE;
+        var parts = bar.get_first_child ();
+        switch (state) {
+            case "focused":
+            case "empty-focused":
+                bar.start_editing ();
+                break;
+            case "unfocused":
+                bar.set_state_flags (Gtk.StateFlags.BACKDROP, false);
+                break;
+            case "press-left":
+                parts.get_first_child ().set_state_flags (Gtk.StateFlags.ACTIVE, false);
+                break;
+            case "press-right":
+                parts.get_last_child ().set_state_flags (Gtk.StateFlags.ACTIVE, false);
+                break;
+            case "typing":
+            case "row-sel":
+            case "row-hover":
+                bar.suggestions.child = rows ();
+                bar.start_editing ("", false);
+                var typed = state == "row-sel" ? "https://www.bing.com/search?q=loc" : "loc";
+                bar.text = typed.substring (0, typed.length - 1);
+                // As if typed, for the clear icon
+                int end = typed.length - 1;
+                entry ().insert_text (typed.substring (end), -1, ref end);
+                entry ().set_position (-1);
+                if (state == "row-sel") {
+                    list.select_row (list.get_row_at_index (0));
+                } else if (state == "row-hover") {
+                    list.get_row_at_index (0).set_state_flags (Gtk.StateFlags.PRELIGHT, false);
+                }
+                bar.show_suggestions ();
+                state = "shown";
+                return Source.CONTINUE;
+            default:
+                return write ();
         }
-        if (state == "backdrop-focus") {
-            bar.start_editing ("");
-            state = "backdrop";
-            return Source.CONTINUE;
-        }
-        if (state == "backdrop") {
-            bar.set_state_flags (Gtk.StateFlags.BACKDROP, false);
-            state = "";
-            return Source.CONTINUE;
-        }
-        if (state == "popover") {
-            bar.suggestions.child = rows ();
-            bar.start_editing ("", false);
-            bar.text = "xloca";
-            // As if typed, for the clear icon
-            var entry = (Gtk.Entry) bar.get_first_child ().get_first_child ().get_next_sibling ().get_last_child ();
-            int end = 5;
-            entry.insert_text ("l", -1, ref end);
-            entry.set_position (-1);
-            bar.show_suggestions ();
-            state = "shown";
-            return Source.CONTINUE;
-        }
-        if (state == "hover") {
-            var left = bar.get_first_child ().get_first_child ();
-            left.set_state_flags (Gtk.StateFlags.PRELIGHT, false);
-            state = "";
-            return Source.CONTINUE;
-        }
+        state = "";
+        return Source.CONTINUE;
+    }
+
+    private bool write () {
         int width = canvas.get_width (), height = canvas.get_height ();
         var snapshot = new Gtk.Snapshot ();
         new Gtk.WidgetPaintable (canvas).snapshot (snapshot, width, height);

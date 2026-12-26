@@ -298,10 +298,10 @@ private void test_bar_night (Fixture* unused) {
 
 private void test_bar_rest (Fixture* unused) {
     var f = new Fixture ();
-    assert_cmpint (f.bar.get_height (), CompareOperator.EQ, 34);
-    assert_cmpint (f.left ().get_width (), CompareOperator.EQ, 34);
-    assert_cmpint (f.right ().get_width (), CompareOperator.EQ, 34);
-    assert_cmpint (f.field ().get_width (), CompareOperator.EQ, f.bar.get_width () - 68);
+    assert_cmpint (f.bar.get_height (), CompareOperator.EQ, 27);
+    assert_cmpint ((int) bounds (f.left (), f.bar).size.width, CompareOperator.EQ, 26);
+    assert_cmpint ((int) bounds (f.right (), f.bar).size.width, CompareOperator.EQ, 26);
+    assert_cmpint (f.field ().get_width (), CompareOperator.EQ, f.bar.get_width () - 52);
     f.left ().clicked ();
     f.right ().clicked ();
     assert_cmpstr (f.take (), CompareOperator.EQ, "left;refresh;");
@@ -333,21 +333,67 @@ private void test_bar_rest (Fixture* unused) {
 
 private void test_bar_progress (Fixture* unused) {
     var f = new Fixture ();
-    var line = child (f.bar, 2);
+    var osd = child (f.bar, 2);
+    var trough = child (f.bar, 3);
+    var fill = child (f.bar, 4);
     f.bar.progress = 0.5;
     spin ();
-    var rect = bounds (line, f.bar);
+    var rect = bounds (osd, f.bar);
     assert_cmpint ((int) rect.origin.x, CompareOperator.EQ, 6);
-    assert_cmpint ((int) rect.origin.y, CompareOperator.EQ, 32);
-    assert_cmpint ((int) rect.size.width, CompareOperator.EQ, (f.bar.get_width () - 12) / 2);
+    assert_cmpint ((int) rect.size.width, CompareOperator.EQ, f.bar.get_width () - 12);
+    assert_cmpint ((int) rect.size.height, CompareOperator.EQ, 21);
+    rect = bounds (trough, f.bar);
+    assert_cmpint ((int) rect.origin.x, CompareOperator.EQ, 12);
+    assert_cmpint ((int) rect.origin.y, CompareOperator.EQ, 6);
+    assert_cmpint ((int) bounds (fill, f.bar).size.width, CompareOperator.EQ, (f.bar.get_width () - 24) / 2);
     f.bar.set_direction (Gtk.TextDirection.RTL);
     spin ();
-    rect = bounds (line, f.bar);
-    assert_cmpint ((int) (rect.origin.x + rect.size.width), CompareOperator.EQ, f.bar.get_width () - 6);
+    rect = bounds (fill, f.bar);
+    assert_cmpint ((int) (rect.origin.x + rect.size.width), CompareOperator.EQ, f.bar.get_width () - 12);
     f.bar.progress = 7;
     assert_cmpfloat (f.bar.progress, CompareOperator.EQ, 1);
     f.bar.progress = 0;
-    assert_false (line.visible);
+    assert_false (osd.visible);
+    f.window.destroy ();
+}
+
+/** The colour drawn at a point of the bar */
+private Gdk.RGBA pixel (Fixture f, int x, int y) {
+    spin ();
+    var snapshot = new Gtk.Snapshot ();
+    new Gtk.WidgetPaintable (f.bar).snapshot (snapshot, f.bar.get_width (), f.bar.get_height ());
+    var texture = f.window.get_renderer ().render_texture (snapshot.to_node (),
+                                                           { { x, y }, { 1, 1 } });
+    var downloader = new Gdk.TextureDownloader (texture);
+    downloader.set_format (Gdk.MemoryFormat.R8G8B8A8);
+    size_t stride;
+    var data = downloader.download_bytes (out stride).get_data ();
+    return { data[0] / 255f, data[1] / 255f, data[2] / 255f, data[3] / 255f };
+}
+
+private void assert_colour (Gdk.RGBA colour, int red, int green, int blue) {
+    assert_cmpint (((int) (colour.red * 255) - red).abs (), CompareOperator.LE, 3);
+    assert_cmpint (((int) (colour.green * 255) - green).abs (), CompareOperator.LE, 3);
+    assert_cmpint (((int) (colour.blue * 255) - blue).abs (), CompareOperator.LE, 3);
+}
+
+private void test_bar_look (Fixture* unused) {
+    var f = new Fixture ();
+    // Borders, separators and the highlight under the top border
+    assert_colour (pixel (f, 0, 12), 200, 200, 200);
+    assert_colour (pixel (f, 25, 12), 200, 200, 200);
+    assert_colour (pixel (f, 100, 0), 200, 200, 200);
+    assert_colour (pixel (f, 100, 1), 252, 252, 252);
+
+    // The focus border follows the system's accent, as Granite sets it
+    var accent = new Gtk.CssProvider ();
+    Gtk.StyleContext.add_provider_for_display (f.window.get_display (), accent, Gtk.STYLE_PROVIDER_PRIORITY_USER);
+    f.bar.start_editing ("");
+    accent.load_from_string (":root { --accent-color: #3689e6; }");
+    assert_colour (pixel (f, 1, 12), 88, 174, 249);
+    accent.load_from_string (":root { --accent-color: #28bca3; }");
+    assert_colour (pixel (f, 1, 12), 46, 195, 168);
+    Gtk.StyleContext.remove_provider_for_display (f.window.get_display (), accent);
     f.window.destroy ();
 }
 
@@ -358,7 +404,8 @@ private void test_bar_editing (Fixture* unused) {
     assert_true (f.bar.editing);
     assert_false (f.left ().visible);
     assert_false (f.right ().visible);
-    assert_cmpint (f.field ().get_width (), CompareOperator.EQ, f.bar.get_width ());
+    // A pixel inside the three parts' outline, its border included
+    assert_cmpint ((int) bounds (f.field (), f.bar).size.width, CompareOperator.EQ, f.bar.get_width () - 2);
     int start, end;
     assert_true (f.entry ().get_selection_bounds (out start, out end));
     assert_cmpint (end - start, CompareOperator.EQ, 10);
@@ -429,11 +476,11 @@ private void test_bar_suggestions (Fixture* unused) {
     f.bar.show_suggestions ();
     spin ();
     assert_true (f.bar.suggestions.visible);
-    assert_cmpint (f.bar.suggestions.child.width_request, CompareOperator.EQ, f.bar.get_width ());
+    assert_cmpint (f.bar.suggestions.child.width_request, CompareOperator.EQ, f.bar.get_width () - 2);
     f.window.set_default_size (600, 300);
     spin (300);
     assert_cmpint (f.bar.suggestions.child.width_request, CompareOperator.EQ,
-                   Marble.NavigationBar.width_for (f.bar.get_width ()));
+                   Marble.NavigationBar.width_for (f.bar.get_width ()) - 2);
     f.take ();
     assert_true (f.bar.on_key (Gdk.Key.Down, 0, 0));
     assert_true (f.bar.on_key (Gdk.Key.Up, 0, 0));
@@ -501,9 +548,10 @@ private void test_bar_go_and_header (Fixture* unused) {
     window.present ();
     spin ();
     assert_true (header.has_css_class ("navigation-header"));
-    assert_cmpint (header.get_height (), CompareOperator.GE, 46);
-    assert_cmpint (header.get_height (), CompareOperator.LE, 47);
+    assert_cmpint (header.get_height (), CompareOperator.GE, 40);
+    assert_cmpint (header.get_height (), CompareOperator.LE, 41);
     assert_cmpint ((int) bounds (bar, header).origin.y, CompareOperator.EQ, 6);
+    assert_cmpint (bar.get_height (), CompareOperator.EQ, 27);
     // Ctrl+L
     bar.address = "abc";
     var shortcuts = bar.observe_controllers ();
@@ -564,6 +612,7 @@ public int main (string[] args) {
     add ("bar-widths", (TestFixtureFunc) test_widths);
     add ("bar-night", (TestFixtureFunc) test_bar_night);
     add ("bar-rest", (TestFixtureFunc) test_bar_rest);
+    add ("bar-look", (TestFixtureFunc) test_bar_look);
     add ("bar-progress", (TestFixtureFunc) test_bar_progress);
     add ("bar-editing", (TestFixtureFunc) test_bar_editing);
     add ("bar-click", (TestFixtureFunc) test_bar_click);

@@ -120,7 +120,7 @@ and `meson test --benchmark` times the views.
 `Marble.NavigationBar` is a header bar's title widget: a left button (`left_icon_name`, `left_popover` or
 `left_activated`), a field showing the app's `content` at rest and an entry while edited (`address` is what editing starts
 from; `start_editing`, `start_search`, `accepted`, `text_edited`), a refresh button that stops while `loading`, and a
-`progress` line. It is 34 px high and widens with the window up to 860; its colours are fixed, light and dark, whatever the theme. The app fills `suggestions.child` and calls
+`progress` line. It is drawn as the desktop theme draws linked buttons (27 px, in a 40 px header) under any stylesheet, light and dark, in the system's accent, and widens with the window up to 860. A `Gtk.ListBox` in the suggestions takes the matching row looks. The app fills `suggestions.child` and calls
 `show_suggestions`, moves its selection on `suggestion_move`, and offers inline completion with `completion`. Ctrl+L edits
 the address; `keep_buttons_while_editing` and `select_all_on_click = false` give a file manager's behaviour.
 
