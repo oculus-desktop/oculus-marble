@@ -55,6 +55,14 @@ if get_option('granite').contains('9')
     test('file-rows-9', file_rows_test, timeout: 180)
     test('file-rows-granite-9', file_rows_test, env: {'MARBLE_TEST_GRANITE': '1'}, timeout: 180)
 
+    places_test = executable(
+        'places-test',
+        files('tests/PlacesTest.vala', 'gtk4/SourceList.vala', 'gtk4/HeaderSplit.vala', 'gtk4/TabBar.vala'),
+        dependencies: [dependency('gtk4', version: '>= 4.14'), dependency('gee-0.8'),
+                       dependency('libadwaita-1', version: '>= 1.4')],
+    )
+    test('places-9', places_test, timeout: 120)
+
     # How long the list and column views take with 50,000 items: meson test --benchmark, on a display
     file_rows_bench = executable(
         'file-rows-bench',

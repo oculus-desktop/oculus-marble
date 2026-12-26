@@ -1,0 +1,182 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Oculus Desktop Project
+ */
+
+namespace Marble {
+
+// Granite and libadwaita leave a file manager's tabs unstyled: the colours are ours, the geometry does not follow
+// the theme's spacing
+private const string TAB_CSS = """
+    tabbar.marble-tabs revealer > box {
+        min-height: 34px; padding: 0; margin: 0; box-shadow: none;
+        background: #f3f3f3; border-bottom: 1px solid #dbdbdb; color: #333333;
+    }
+    tabbar.marble-tabs .start-action, tabbar.marble-tabs .end-action { padding: 0; margin: 0; }
+    tabbar.marble-tabs .start-action button, tabbar.marble-tabs .end-action button {
+        min-width: 28px; min-height: 26px; margin: 4px 3px; padding: 0; border-radius: 4px; background: none;
+        box-shadow: none; border: none;
+    }
+    tabbar.marble-tabs .start-action button, tabbar.marble-tabs .end-action button {
+        color: alpha(currentColor, 0.75);
+    }
+    tabbar.marble-tabs .start-action button:active, tabbar.marble-tabs .end-action button:active,
+    tabbar.marble-tabs .end-action button:checked { background: alpha(currentColor, 0.12); }
+    tabbar.marble-tabs tabbox { min-height: 34px; padding: 0; margin: 0; background: none; }
+    tabbar.marble-tabs tabbox > separator { min-width: 0; margin: 0; padding: 0; opacity: 0; }
+    tabbar.marble-tabs tabbox > widget { padding: 0; margin: 0; }
+    tabbar.marble-tabs tab {
+        min-height: 30px; min-width: 123px; margin: 1px 1px 1px -5px; padding: 0; border-radius: 3px; box-shadow: none;
+        border: 1px solid transparent; background: none; background-clip: padding-box; font-weight: normal;
+        outline: none;
+    }
+    tabbar.marble-tabs tab label { font-weight: normal; }
+    tabbar.marble-tabs tab:hover { background-color: #e6e6e6; }
+    tabbar.marble-tabs tab:selected {
+        background-color: #ffffff; border-color: #c9c9c9 #d3d3d3 #cfcfcf #d3d3d3;
+    }
+    tabbar.marble-tabs tab button.tab-close-button {
+        min-width: 16px; min-height: 16px; padding: 0; margin: 0; margin-left: 10px; margin-right: 10px;
+        background: none; box-shadow: none; border: none;
+    }
+    tabbar.marble-tabs tab button.tab-close-button > image { -gtk-icon-size: 16px; }
+
+    /* The strip's cut-off ends fade out */
+    tabbar.marble-tabs tabbox + * , tabbar.marble-tabs scrolledwindow undershoot { background: none; box-shadow: none; }
+    tabbar.marble-tabs widget.left, tabbar.marble-tabs widget.right {
+        min-width: 38px; box-shadow: none; border: none;
+    }
+    tabbar.marble-tabs widget.left { background: linear-gradient(to right, #f3f3f3, alpha(#f3f3f3, 0)); }
+    tabbar.marble-tabs widget.right { background: linear-gradient(to left, #f3f3f3, alpha(#f3f3f3, 0)); }
+
+    tabbar.marble-tabs:backdrop revealer > box { background: #fafafa; border-bottom-color: #e1e1e1; }
+    tabbar.marble-tabs:backdrop tab:selected { background-color: #f8f8f8; border-color: #d0d0d0; }
+
+    tabbar.marble-tabs.dark-scheme revealer > box { background: #2c2c2c; border-bottom-color: #282828; color: #ffffff; }
+    tabbar.marble-tabs.dark-scheme tab:hover { background-color: #2e2e2e; }
+    tabbar.marble-tabs.dark-scheme tab:selected { background-color: #333333; border-color: #252525; }
+    tabbar.marble-tabs.dark-scheme widget.left { background: linear-gradient(to right, #2c2c2c, alpha(#2c2c2c, 0)); }
+    tabbar.marble-tabs.dark-scheme widget.right { background: linear-gradient(to left, #2c2c2c, alpha(#2c2c2c, 0)); }
+""";
+
+/** Does for a tab bar what CSS cannot */
+private class TabBarFollower : Object {
+    private WeakRef bar;
+    private WeakRef view;
+    private uint idle_id = 0;
+
+    public TabBarFollower (Adw.TabBar bar) {
+        this.bar = WeakRef (bar);
+        // Methods, so that the connections end with this object
+        Adw.StyleManager.get_default ().notify["dark"].connect (on_dark_changed);
+        bar.notify["view"].connect (on_view_changed);
+        update_scheme ();
+        watch_view ();
+    }
+
+    ~TabBarFollower () {
+        if (idle_id != 0) {
+            Source.remove (idle_id);
+        }
+    }
+
+    private void on_dark_changed (ParamSpec pspec) {
+        update_scheme ();
+    }
+
+    private void on_view_changed (Object object, ParamSpec pspec) {
+        watch_view ();
+    }
+
+    private void update_scheme () {
+        var widget = (Gtk.Widget?) bar.get ();
+        if (widget == null) {
+            return;
+        }
+
+        if (Adw.StyleManager.get_default ().dark) {
+            widget.add_css_class ("dark-scheme");
+        } else {
+            widget.remove_css_class ("dark-scheme");
+        }
+    }
+
+    private void watch_view () {
+        var old = (Adw.TabView?) view.get ();
+        if (old != null) {
+            old.page_attached.disconnect (on_page_attached);
+        }
+
+        var widget = (Adw.TabBar?) bar.get ();
+        var next = widget != null ? widget.view : null;
+        view = WeakRef (next);
+        if (next != null) {
+            next.page_attached.connect (on_page_attached);
+            queue_unclip ();
+        }
+    }
+
+    private void on_page_attached (Adw.TabPage page, int position) {
+        queue_unclip ();
+    }
+
+    // The new tab's widget exists once the bar has heard of the page too
+    private void queue_unclip () {
+        if (idle_id == 0) {
+            idle_id = Idle.add (on_idle);
+        }
+    }
+
+    private bool on_idle () {
+        idle_id = 0;
+        var widget = (Gtk.Widget?) bar.get ();
+        if (widget != null) {
+            unclip (widget);
+        }
+
+        return Source.REMOVE;
+    }
+
+    /**
+     * libadwaita puts 5 pixels between tabs and clips each to its room; the style draws them 4 pixels wider, so
+     * the holders must not clip.
+     */
+    private static void unclip (Gtk.Widget widget) {
+        var first = widget.get_first_child ();
+        if (first != null && first.get_css_name () == "tab") {
+            widget.overflow = Gtk.Overflow.VISIBLE;
+            return;
+        }
+
+        for (var child = first; child != null; child = child.get_next_sibling ()) {
+            unclip (child);
+        }
+    }
+}
+
+private static bool tab_css_added = false;
+
+/**
+ * Gives an Adw.TabBar a file manager's tabs: a 34 pixel bar, tabs of one width (at most 220) packed at the start,
+ * the close button at each tab's start, faded ends when they overflow. Adds the ''marble-tabs'' style class.
+ *
+ * The application supplies the buttons beside the tabs through the bar's ''start_action_widget'' (New Tab) and
+ * ''end_action_widget'' (Closed Tabs), 16 pixel icons in plain buttons, and its own tooltips and context menu.
+ */
+public void style_tab_bar (Adw.TabBar bar) {
+    var display = Gdk.Display.get_default ();
+    if (!tab_css_added && display != null) {
+        var css = new Gtk.CssProvider ();
+        css.load_from_string (TAB_CSS);
+        Gtk.StyleContext.add_provider_for_display (display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+        tab_css_added = true;
+    }
+
+    bar.autohide = false;
+    bar.expand_tabs = false;
+    bar.inverted = true;
+    bar.add_css_class ("marble-tabs");
+    bar.set_data<TabBarFollower> ("marble-tab-follower", new TabBarFollower (bar));
+}
+
+}

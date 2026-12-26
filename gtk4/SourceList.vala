@@ -223,6 +223,33 @@ public class SourceList : Gtk.Box {
         public string activatable_tooltip { get; set; default = ""; }
 
         /**
+         * A bar under the name showing how full something is, from 0 to 1. Negative (the default) shows none.
+         */
+        public double usage { get; set; default = -1; }
+
+        /**
+         * Whether a spinner takes the place of the {@link Marble.SourceList.Item.activatable} icon, e.g. while a
+         * volume is mounting.
+         */
+        public bool busy { get; set; default = false; }
+
+        /**
+         * Whether files can be dropped onto the item, see {@link Marble.SourceList.files_dropped}.
+         */
+        public bool drop_target { get; set; default = false; }
+
+        /**
+         * Whether files dropped just below the item are to be added to the list there, see
+         * {@link Marble.SourceList.files_inserted}.
+         */
+        public bool insert_after { get; set; default = false; }
+
+        /**
+         * The item was clicked with the middle button, e.g. to open it in a new tab.
+         */
+        public virtual signal void middle_clicked () { }
+
+        /**
          * Creates a new {@link Marble.SourceList.Item}.
          *
          * @param name Name of the item.
@@ -442,6 +469,29 @@ public class SourceList : Gtk.Box {
             item.parent = null;
         }
 
+        /** Emitted by {@link Marble.SourceList.ExpandableItem.move_child}. */
+        public signal void child_moved (Item item);
+
+        /**
+         * The place of a child among its siblings, in the order they were added or moved to.
+         */
+        public int index_of_child (Item item) {
+            return ((Gee.ArrayList<Item>) children_list).index_of (item);
+        }
+
+        /**
+         * Moves a child to another place among its siblings, as a user's drag does.
+         *
+         * @param item The child to move.
+         * @param position Where it goes, counted without the item itself.
+         */
+        public void move_child (Item item, int position) requires (item.parent == this) {
+            var list = (Gee.ArrayList<Item>) children_list;
+            list.remove (item);
+            list.insert (position.clamp (0, list.size), item);
+            child_moved (item);
+        }
+
         /**
          * Removes all the items contained by the item. It works similarly to
          * {@link Marble.SourceList.ExpandableItem.remove}.
@@ -551,6 +601,7 @@ public class SourceList : Gtk.Box {
     private class RowWidget : Gtk.Box {
         private const int INDENTATION = 12;
         private const int EXPANDER_SIZE = 16;
+        private const int GAP = 13;
 
         private unowned SourceList list;
         private Row? row = null;
@@ -566,6 +617,24 @@ public class SourceList : Gtk.Box {
         private Gtk.Image action_image;
         private Gtk.Image secondary_expander;
         private bool is_editing = false;
+        private Gtk.Box text_column;
+        private Gtk.LevelBar usage;
+        private Gtk.Spinner spinner;
+        private bool _gap = false;
+        private double grab_x;
+        private double grab_y;
+
+        /** The line's room under the row, while something dragged would go there */
+        public bool gap {
+            get { return _gap; }
+            set {
+                if (_gap != value) {
+                    _gap = value;
+                    margin_bottom = value ? GAP : 0;
+                    queue_draw ();
+                }
+            }
+        }
 
         public Item? bound_item {
             get { return row != null ? row.item : null; }
@@ -618,6 +687,24 @@ public class SourceList : Gtk.Box {
             };
             badge.add_css_class ("badge");
 
+            usage = new Gtk.LevelBar () { visible = false };
+            usage.remove_offset_value (Gtk.LEVEL_BAR_OFFSET_LOW);
+            usage.remove_offset_value (Gtk.LEVEL_BAR_OFFSET_HIGH);
+            usage.remove_offset_value (Gtk.LEVEL_BAR_OFFSET_FULL);
+            usage.add_css_class ("usage");
+
+            text_column = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) {
+                hexpand = true
+            };
+            text_stack.vexpand = true;
+            text_column.append (text_stack);
+            text_column.append (usage);
+
+            spinner = new Gtk.Spinner () {
+                valign = Gtk.Align.CENTER,
+                visible = false
+            };
+
             action_image = new Gtk.Image ();
             action_button = new Gtk.Button () {
                 child = action_image,
@@ -626,21 +713,20 @@ public class SourceList : Gtk.Box {
                 visible = false
             };
             action_button.add_css_class ("flat");
-            action_button.clicked.connect (() => {
-                if (row != null) {
-                    row.item.action_activated ();
-                }
-            });
+            action_button.clicked.connect (on_action_clicked);
 
             secondary_expander = new Gtk.Image () {
                 pixel_size = EXPANDER_SIZE,
                 visible = false
             };
+            secondary_expander.add_css_class ("category-expander");
+            add_css_class ("source-row");
 
             append (indent);
             append (primary_expander);
             append (icon);
-            append (text_stack);
+            append (text_column);
+            append (spinner);
             append (badge);
             append (action_button);
             append (secondary_expander);
@@ -650,24 +736,79 @@ public class SourceList : Gtk.Box {
                 propagation_phase = Gtk.PropagationPhase.CAPTURE
             };
             click.pressed.connect (on_pressed);
+            click.released.connect (on_released);
             add_controller (click);
 
-            entry.activate.connect (() => finish_editing (true));
+            entry.activate.connect (commit_editing);
 
             var focus = new Gtk.EventControllerFocus ();
-            focus.leave.connect (() => finish_editing (true));
+            focus.leave.connect (commit_editing);
             entry.add_controller (focus);
 
             var key = new Gtk.EventControllerKey ();
-            key.key_pressed.connect ((keyval) => {
-                if (keyval == Gdk.Key.Escape) {
-                    finish_editing (false);
-                    return true;
-                }
-
-                return false;
-            });
+            key.key_pressed.connect (on_entry_key);
             entry.add_controller (key);
+
+            var drag = new Gtk.DragSource () {
+                actions = Gdk.DragAction.MOVE,
+                propagation_phase = Gtk.PropagationPhase.CAPTURE
+            };
+            drag.prepare.connect (on_drag_prepare);
+            drag.drag_begin.connect (on_drag_begin);
+            add_controller (drag);
+            // So that claiming a click does not stop a drag of the same row
+            drag.group (click);
+        }
+
+        private void on_action_clicked () {
+            if (row != null) {
+                row.item.action_activated ();
+            }
+        }
+
+        private void commit_editing () {
+            finish_editing (true);
+        }
+
+        private bool on_entry_key (uint keyval, uint keycode, Gdk.ModifierType state) {
+            if (keyval == Gdk.Key.Escape) {
+                finish_editing (false);
+                return true;
+            }
+
+            return false;
+        }
+
+        public Gdk.ContentProvider? on_drag_prepare (double x, double y) {
+            if (row == null || is_editing || !list.can_reorder (row.item)) {
+                return null;
+            }
+
+            grab_x = x;
+            grab_y = y;
+            var value = GLib.Value (typeof (DraggedItem));
+            value.set_object (new DraggedItem (row.item));
+            return new Gdk.ContentProvider.for_value (value);
+        }
+
+        private void on_drag_begin (Gtk.DragSource source, Gdk.Drag drag) {
+            // A see-through copy of the whole row, held where it was grabbed
+            var copy = new Gtk.Snapshot ();
+            copy.push_opacity (0.7);
+            new Gtk.WidgetPaintable (this).snapshot (copy, get_width (), get_height ());
+            copy.pop ();
+            source.set_icon (copy.to_paintable (null), (int) grab_x, (int) grab_y);
+        }
+
+        public override void snapshot (Gtk.Snapshot snapshot) {
+            base.snapshot (snapshot);
+            if (_gap) {
+                var color = get_color ();
+                color.alpha = 0.3f;
+                var line = Graphene.Rect ();
+                line.init (12, get_height () + 6, get_width () - 24, 1);
+                snapshot.append_color (color, line);
+            }
         }
 
         public void bind (Row new_row) {
@@ -683,6 +824,8 @@ public class SourceList : Gtk.Box {
             }
 
             list.register_widget (item, this);
+            gap = false;
+            remove_css_class ("drop-into");
             refresh ();
         }
 
@@ -730,6 +873,7 @@ public class SourceList : Gtk.Box {
             var expandable = item as ExpandableItem;
             bool category = row.is_category;
 
+            bool places = list.places_style;
             indent.width_request = category ? 0 : int.max (row.depth - 1, 0) * INDENTATION;
 
             string expander_icon = expandable != null && expandable.expanded
@@ -737,11 +881,17 @@ public class SourceList : Gtk.Box {
                 : "pan-end-symbolic";
 
             bool can_expand = expandable != null && expandable.collapsible && expandable.n_children > 0;
-            primary_expander.visible = !category;
+            // The places style has no column for expanders unless there is something to expand
+            primary_expander.visible = !category && (!places || can_expand);
             primary_expander.icon_name = expander_icon;
             primary_expander.opacity = can_expand ? 1.0 : 0.0;
 
             secondary_expander.visible = category && expandable.collapsible;
+            if (secondary_expander.visible && expandable.expanded) {
+                secondary_expander.add_css_class ("expanded");
+            } else {
+                secondary_expander.remove_css_class ("expanded");
+            }
             secondary_expander.icon_name = expander_icon;
 
             icon.visible = !category && item.icon != null;
@@ -768,9 +918,15 @@ public class SourceList : Gtk.Box {
             badge.visible = show_badge;
             badge.label = show_badge ? item.badge : "";
 
-            action_button.visible = !category && item.activatable != null;
+            usage.visible = !category && item.usage >= 0;
+            usage.value = item.usage.clamp (0, 1);
+            spinner.visible = !category && item.busy;
+            spinner.spinning = spinner.visible;
+            action_button.visible = !category && !item.busy && item.activatable != null;
             action_image.gicon = item.activatable;
             action_button.tooltip_markup = item.activatable_tooltip != "" ? item.activatable_tooltip : null;
+
+            apply_style (places, category);
 
             if (item.tooltip == null) {
                 tooltip_text = item.name != "" ? item.name : null;
@@ -779,6 +935,30 @@ public class SourceList : Gtk.Box {
             } else {
                 tooltip_text = null;
             }
+        }
+
+        private void apply_style (bool places, bool category) {
+            spacing = places ? 0 : 4;
+            if (category) {
+                add_css_class ("category-row");
+            } else {
+                remove_css_class ("category-row");
+            }
+
+            height_request = !places ? -1 : category ? 27 : usage.visible ? 30 : 28;
+            icon.margin_start = places ? 12 : 0;
+            icon.margin_end = places ? 6 : 0;
+            icon.pixel_size = places ? 16 : -1;
+            text_column.margin_start = places && category ? 6 : places && !icon.visible ? 34 : 0;
+            // The bar stops where the eject button begins, whether or not there is one
+            bool trailing = action_button.visible || spinner.visible;
+            usage.margin_end = places && !trailing ? 34 : places ? 6 : 0;
+            usage.margin_top = 0;
+            text_column.valign = !places ? Gtk.Align.FILL : usage.visible ? Gtk.Align.START : Gtk.Align.CENTER;
+            text_column.margin_top = places && usage.visible ? 6 : 0;
+            action_button.margin_end = places ? 12 : 0;
+            spinner.margin_end = places ? 12 : 0;
+            secondary_expander.margin_end = places ? 6 : 0;
         }
 
         public void begin_editing () {
@@ -814,6 +994,17 @@ public class SourceList : Gtk.Box {
             return picked != null && target != null && (picked == target || picked.is_ancestor (target));
         }
 
+        // The places style opens a row at a click; GtkListView's own single click would also select on hover
+        private void on_released (Gtk.GestureClick gesture, int n_press, double x, double y) {
+            if (row == null || is_editing || row.is_category || n_press != 1 || !list.places_style
+                || gesture.get_current_button () != Gdk.BUTTON_PRIMARY
+                || is_over (action_button, x, y) || !contains (x, y)) {
+                return;
+            }
+
+            list.click_item (row.item);
+        }
+
         private void on_pressed (Gtk.GestureClick gesture, int n_press, double x, double y) {
             if (row == null || is_editing) {
                 return;
@@ -828,6 +1019,12 @@ public class SourceList : Gtk.Box {
                     list.select_by_user (item);
                 }
                 list.popup_context_menu (item, this, x, y);
+                gesture.set_state (Gtk.EventSequenceState.CLAIMED);
+                return;
+            }
+
+            if (button == Gdk.BUTTON_MIDDLE && !row.is_category) {
+                item.middle_clicked ();
                 gesture.set_state (Gtk.EventSequenceState.CLAIMED);
                 return;
             }
@@ -858,6 +1055,12 @@ public class SourceList : Gtk.Box {
                 }
             }
 
+            // Claimed, or the list takes the release for itself and it never gets here
+            if (list.places_style && list.single_click && !row.is_category) {
+                gesture.set_state (Gtk.EventSequenceState.CLAIMED);
+                return;
+            }
+
             if (n_press == 2 && !row.is_category && item.editable && item.selectable && is_over (label, x, y)) {
                 // Start editing after the native handlers have finished
                 Idle.add (() => {
@@ -869,6 +1072,24 @@ public class SourceList : Gtk.Box {
                 });
             }
         }
+    }
+
+    /** What a dragged row carries */
+    private class DraggedItem : Object {
+        public Item item { get; construct; }
+
+        public DraggedItem (Item item) {
+            Object (item: item);
+        }
+    }
+
+    /** Where a drop would go: onto an item, or into a parent's list at a place */
+    private struct DropSpot {
+        public unowned Item? into;
+        public unowned ExpandableItem? parent;
+        public int index;
+        public unowned RowWidget? gap_row;
+        public unowned RowWidget? lit_row;
     }
 
     // Styling shared by every source list (the badge, mostly)
@@ -884,11 +1105,103 @@ public class SourceList : Gtk.Box {
             font-weight: bold;
             background: alpha(currentColor, 0.15);
         }
+
+    """;
+
+    // What only this library's additions use: above the theme, whose list rules would win otherwise
+    private const string PLACES_STYLESHEET = """
+        .source-list .drop-into {
+            background: color-mix(in srgb, currentColor 9%, transparent);
+        }
+
+        .source-list levelbar.usage trough { padding: 0; border: none; box-shadow: none; min-height: 3px; }
+        .source-list levelbar.usage block { min-height: 3px; border: none; }
+
+        /* The places style: a file manager's sidebar. Its geometry does not follow the theme's spacing, and Granite
+           styles no such list, so the colours are ours. */
+        .source-list-places, .source-list-places listview { background-color: #f1f1f1; }
+        .source-list-places listview row {
+            margin: 0; padding: 0; min-height: 0; border-radius: 0; background: none; box-shadow: none;
+            outline: none; border: none;
+        }
+        .source-list-places listview row:hover > .source-row:not(.category-row) { background-color: #fbfbfb; }
+        .source-list-places listview row:selected > .source-row:not(.category-row),
+        .source-list-places listview row > .source-row.drop-into { background-color: #dfdfdf; }
+        .source-list-places .category-name { opacity: 0.75; }
+        .source-list-places row:not(:hover) .category-expander.expanded { opacity: 0; }
+        .source-list-places .source-row button {
+            padding: 0; margin-top: 0; margin-bottom: 0; min-width: 16px; min-height: 16px;
+        }
+        .source-list-places spinner { min-width: 16px; min-height: 16px; }
+        .source-list-places entry {
+            min-height: 26px; padding-top: 0; padding-bottom: 0; padding-left: 4px; padding-right: 4px;
+            margin: 6px 2px 6px -1px;
+        }
+        .source-list-places .places-footer { border-top: 1px solid #c5c5c5; background-color: #e8e8e8; }
+        .source-list-places .places-footer button, .source-list-places .places-footer button label {
+            min-height: 29px; padding: 0; margin: 0; border-radius: 0; font-weight: normal; color: #333333;
+        }
+        .source-list-places.dark-scheme, .source-list-places.dark-scheme listview { background-color: #313131; }
+        .source-list-places.dark-scheme listview row:hover > .source-row:not(.category-row) {
+            background-color: #3b3b3b;
+        }
+        .source-list-places.dark-scheme listview row:selected > .source-row:not(.category-row),
+        .source-list-places.dark-scheme listview row > .source-row.drop-into { background-color: #252525; }
+        .source-list-places.dark-scheme .places-footer { border-top-color: #1c1c1c; background-color: #2b2b2b; }
+        .source-list-places.dark-scheme .places-footer button { color: #ffffff; }
     """;
 
     private static bool stylesheet_added = false;
 
     public virtual signal void item_selected (Item? item) { }
+
+    /**
+     * Files were dropped onto an item whose {@link Marble.SourceList.Item.drop_target} is set. The application decides
+     * what to do with them and which of the offered actions to take.
+     */
+    public signal void files_dropped (Item item, File[] files, Gdk.DragAction actions);
+
+    /**
+     * Files were dropped below an item whose {@link Marble.SourceList.Item.insert_after} is set, to be added to
+     * ''parent'' as its child number ''index'', e.g. as bookmarks.
+     */
+    public signal void files_inserted (ExpandableItem parent, int index, File[] files);
+
+    private bool _places_style = false;
+
+    /**
+     * The look and metrics of a file manager's sidebar: 28 pixel rows that reach both edges, a 16 pixel icon, a bar
+     * for {@link Marble.SourceList.Item.usage}. Off by default.
+     */
+    public bool places_style {
+        get { return _places_style; }
+        set {
+            _places_style = value;
+            if (value) {
+                add_css_class ("source-list-places");
+                list_view.remove_css_class ("navigation-sidebar");
+                width_request = 133;
+            } else {
+                remove_css_class ("source-list-places");
+                list_view.add_css_class ("navigation-sidebar");
+                width_request = -1;
+            }
+
+            list_view.single_click_activate = single_click && !value;
+            foreach (var widget in widgets.values) {
+                widget.refresh ();
+            }
+        }
+    }
+
+    /**
+     * Whether rows can be dragged to a new place (inside a {@link Marble.SourceListSortable} that allows it) and
+     * files can be dropped onto the list. Off by default.
+     */
+    public bool drag_and_drop { get; set; default = false; }
+
+    private DropSpot spot;
+    private Gtk.Box? footer = null;
 
     public delegate bool VisibleFunc (Item item);
 
@@ -941,8 +1254,12 @@ public class SourceList : Gtk.Box {
         get { return edited != null; }
     }
 
+    private bool single_click = false;
     public bool activate_on_single_click {
-        set { list_view.single_click_activate = value; }
+        set {
+            single_click = value;
+            list_view.single_click_activate = value && !places_style;
+        }
     }
 
     private GLib.ListStore store;
@@ -973,6 +1290,9 @@ public class SourceList : Gtk.Box {
                     provider,
                     Gtk.STYLE_PROVIDER_PRIORITY_FALLBACK
                 );
+                var places = new Gtk.CssProvider ();
+                places.load_from_string (PLACES_STYLESHEET);
+                Gtk.StyleContext.add_provider_for_display (display, places, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
                 stylesheet_added = true;
             }
         }
@@ -985,18 +1305,9 @@ public class SourceList : Gtk.Box {
         selection.notify["selected"].connect (on_selection_changed);
 
         var factory = new Gtk.SignalListItemFactory ();
-        factory.setup.connect ((obj) => {
-            var list_item = (Gtk.ListItem) obj;
-            list_item.child = new RowWidget (this);
-        });
-        factory.bind.connect ((obj) => {
-            var list_item = (Gtk.ListItem) obj;
-            ((RowWidget) list_item.child).bind ((Row) list_item.item);
-        });
-        factory.unbind.connect ((obj) => {
-            var list_item = (Gtk.ListItem) obj;
-            ((RowWidget) list_item.child).unbind ();
-        });
+        factory.setup.connect (on_row_setup);
+        factory.bind.connect (on_row_bind);
+        factory.unbind.connect (on_row_unbind);
 
         list_view = new Gtk.ListView (selection, factory) {
             hexpand = true,
@@ -1020,6 +1331,221 @@ public class SourceList : Gtk.Box {
             child = list_view
         };
         append (scrolled_window);
+
+        var drop = new Gtk.DropTarget (Type.INVALID, Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK);
+        drop.set_gtypes ({ typeof (DraggedItem), typeof (Gdk.FileList) });
+        drop.preload = true;
+        drop.enter.connect (on_drag_motion);
+        drop.motion.connect (on_drag_motion);
+        drop.leave.connect (clear_drop);
+        drop.drop.connect (on_drop);
+        list_view.add_controller (drop);
+    }
+
+    private void on_row_setup (Object obj) {
+        ((Gtk.ListItem) obj).child = new RowWidget (this);
+    }
+
+    private void on_row_bind (Object obj) {
+        var list_item = (Gtk.ListItem) obj;
+        ((RowWidget) list_item.child).bind ((Row) list_item.item);
+    }
+
+    private void on_row_unbind (Object obj) {
+        ((RowWidget) ((Gtk.ListItem) obj).child).unbind ();
+    }
+
+    /**
+     * Pins an action under the list, such as "Connect Server…". Connect to the returned button.
+     */
+    public Gtk.Button add_footer_action (string label, string icon_name) {
+        if (footer == null) {
+            footer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+            footer.add_css_class ("places-footer");
+            append (footer);
+        }
+
+        var content = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { margin_start = 13 };
+        content.append (new Gtk.Image.from_icon_name (icon_name) { pixel_size = 16 });
+        content.append (new Gtk.Label (label) { ellipsize = Pango.EllipsizeMode.END, xalign = 0 });
+        var button = new Gtk.Button () { child = content };
+        button.add_css_class ("flat");
+        footer.append (button);
+        return button;
+    }
+
+    // Dragging rows about, and files onto them
+
+    private bool can_reorder (Item item) {
+        var sortable = item.parent as SourceListSortable;
+        return drag_and_drop && sortable != null && sortable.allow_dnd_sorting ();
+    }
+
+    /** The row under a point of the list, the room for a drop line under it included */
+    private RowWidget? row_at (double x, double y) {
+        var widget = list_view.pick (x, y, Gtk.PickFlags.DEFAULT);
+        while (widget != null && widget != list_view) {
+            if (widget is RowWidget) {
+                return (RowWidget) widget;
+            }
+
+            if (widget.get_first_child () is RowWidget) {
+                return (RowWidget) widget.get_first_child ();
+            }
+
+            widget = widget.get_parent ();
+        }
+
+        return null;
+    }
+
+    private void show_spot (DropSpot next) {
+        if (spot.gap_row != null && spot.gap_row != next.gap_row) {
+            spot.gap_row.gap = false;
+        }
+
+        if (spot.lit_row != null) {
+            spot.lit_row.remove_css_class ("drop-into");
+        }
+
+        spot = next;
+        if (spot.gap_row != null) {
+            spot.gap_row.gap = true;
+        }
+
+        if (spot.lit_row != null) {
+            spot.lit_row.add_css_class ("drop-into");
+        }
+    }
+
+    private void clear_drop () {
+        show_spot (DropSpot ());
+    }
+
+    /**
+     * Where something dragged would go at a height ''y'' of a row. Files go into the upper 16 pixels of a row and
+     * below it from there on; a dragged row goes before or after the one under the pointer.
+     */
+    private DropSpot find_spot (RowWidget widget, double y, Item? dragged) {
+        var found = DropSpot ();
+        var item = widget.bound_item;
+        if (item == null) {
+            return found;
+        }
+
+        if (dragged != null) {
+            var parent = dragged.parent;
+            var sortable = parent as SourceListSortable;
+            if (item == dragged || item.parent != parent || sortable == null || sortable.compare (dragged, item) != 0) {
+                return found;
+            }
+
+            bool below = y >= widget.get_height () / 2.0;
+            int index = parent.index_of_child (item) + (below ? 1 : 0);
+            unowned RowWidget? line = widget;
+            if (!below) {
+                var previous = get_previous_item (item);
+                line = previous != null ? widgets[previous] : null;
+            }
+
+            if (parent.index_of_child (dragged) < index) {
+                index--;
+            }
+
+            found.parent = parent;
+            found.index = index;
+            found.gap_row = line;
+        } else if (item.insert_after && y >= 16) {
+            found.parent = item.parent;
+            found.index = item.parent.index_of_child (item) + 1;
+            found.gap_row = widget;
+        } else if (item.drop_target) {
+            found.into = item;
+            found.lit_row = widget;
+        }
+
+        return found;
+    }
+
+    /** What a drag over a row, at a height of it, would do; 0 for nothing */
+    private Gdk.DragAction drag_over (RowWidget? widget, double y, Item? dragged) {
+        if (widget == null) {
+            clear_drop ();
+        } else if (widget != spot.gap_row || y < widget.get_height ()) {
+            // Over the line's own room the spot stays as it is
+            show_spot (find_spot (widget, y, dragged));
+        }
+
+        if (spot.into == null && spot.parent == null) {
+            return 0;
+        }
+
+        return dragged != null ? Gdk.DragAction.MOVE : Gdk.DragAction.COPY;
+    }
+
+    private Gdk.DragAction on_drag_motion (Gtk.DropTarget target, double x, double y) {
+        if (!drag_and_drop) {
+            return 0;
+        }
+
+        var widget = row_at (x, y);
+        Graphene.Point from = { (float) x, (float) y };
+        Graphene.Point point = { 0, 0 };
+        if (widget != null && !list_view.compute_point (widget, from, out point)) {
+            return 0;
+        }
+
+        unowned Value? value = target.get_value ();
+        Item? dragged = null;
+        if (value != null && value.holds (typeof (DraggedItem))) {
+            dragged = ((DraggedItem) value.get_object ()).item;
+        }
+
+        return drag_over (widget, point.y, dragged);
+    }
+
+    private bool on_drop (Gtk.DropTarget target, Value value, double x, double y) {
+        var drop = target.get_current_drop ();
+        return finish_drop (value, drop != null ? drop.actions : Gdk.DragAction.COPY);
+    }
+
+    // What a drag over an item's row, at a height of it, would do; for the tests, as a drag cannot be made there
+    internal Gdk.DragAction drag_at (Item item, double y, Item? dragged) {
+        flush ();
+        return drag_over (widgets[item], y, dragged);
+    }
+
+    internal bool finish_drop (Value value, Gdk.DragAction actions) {
+        var into = spot.into;
+        var parent = spot.parent;
+        int index = spot.index;
+        clear_drop ();
+        if (value.holds (typeof (DraggedItem))) {
+            var item = ((DraggedItem) value.get_object ()).item;
+            if (parent == null || item.parent != parent) {
+                return false;
+            }
+
+            parent.move_child (item, index);
+            ((SourceListSortable) parent).user_moved_item (item);
+            return true;
+        }
+
+        var list = (Gdk.FileList*) value.get_boxed ();
+        File[] files = {};
+        foreach (var file in list->get_files ()) {
+            files += file;
+        }
+
+        if (into != null) {
+            files_dropped (into, files, actions);
+        } else if (parent != null) {
+            files_inserted (parent, index, files);
+        } else {
+            return false;
+        }
+
+        return true;
     }
 
     ~SourceList () {
@@ -1034,6 +1560,7 @@ public class SourceList : Gtk.Box {
     private void attach_children (ExpandableItem item) {
         item.child_added.connect_after (on_child_added);
         item.child_removed.connect_after (on_child_removed);
+        item.child_moved.connect (on_child_moved);
         foreach (var child_item in item.children) {
             attach (child_item);
         }
@@ -1042,6 +1569,7 @@ public class SourceList : Gtk.Box {
     private void detach_children (ExpandableItem item) {
         item.child_added.disconnect (on_child_added);
         item.child_removed.disconnect (on_child_removed);
+        item.child_moved.disconnect (on_child_moved);
         foreach (var child_item in item.children) {
             detach (child_item);
         }
@@ -1092,6 +1620,10 @@ public class SourceList : Gtk.Box {
 
     private void on_child_removed (Item item) {
         detach (item);
+        mark_dirty ();
+    }
+
+    private void on_child_moved (Item item) {
         mark_dirty ();
     }
 
@@ -1373,13 +1905,31 @@ public class SourceList : Gtk.Box {
         };
         popover.set_parent (parent);
         popover.pointing_to = Gdk.Rectangle () { x = (int) x, y = (int) y, width = 1, height = 1 };
-        popover.closed.connect (() => {
-            Idle.add (() => {
-                popover.unparent ();
-                return Source.REMOVE;
-            });
-        });
+        popover.closed.connect (on_menu_closed);
         popover.popup ();
+    }
+
+    private void on_menu_closed (Gtk.Popover popover) {
+        // Later, so that the chosen action still finds its way up from the popover
+        Idle.add (() => {
+            popover.unparent ();
+            return Source.REMOVE;
+        });
+    }
+
+    // What a released click on an item's row does in the places style
+    internal void click_item (Item item) {
+        if (single_click) {
+            select_by_user (item);
+            item.activated ();
+        }
+    }
+
+    // What a drag starting on an item's row would carry
+    internal Gdk.ContentProvider? drag_content_of (Item item) {
+        flush ();
+        var widget = widgets[item];
+        return widget != null ? widget.on_drag_prepare (0, 0) : null;
     }
 
     // Row widgets, to reach them for editing
@@ -1549,6 +2099,20 @@ public class SourceList : Gtk.Box {
     /** The vertical adjustment of the scrolled list. */
     public Gtk.Adjustment vadjustment {
         get { return scrolled_window.vadjustment; }
+    }
+
+    public override void css_changed (Gtk.CssStyleChange change) {
+        base.css_changed (change);
+        // Light text means a dark style, whichever way the application asked for it
+        var color = get_color ();
+        bool dark = color.red + color.green + color.blue > 1.5f;
+        if (dark != has_css_class ("dark-scheme")) {
+            if (dark) {
+                add_css_class ("dark-scheme");
+            } else {
+                remove_css_class ("dark-scheme");
+            }
+        }
     }
 
     public new void grab_focus () {
