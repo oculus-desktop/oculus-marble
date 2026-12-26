@@ -297,8 +297,8 @@ public class FileCell : Gtk.Widget {
 
     private void refresh () {
         var state = item != null ? item.get_state () : FileItemState.NONE;
-        toggle_class ("dimmed", FileItemState.HIDDEN in state);
-        toggle_class ("cut", FileItemState.CUT in state || FileItemState.UNAVAILABLE in state);
+        toggle_class ("file-hidden", FileItemState.HIDDEN in state);
+        toggle_class ("file-cut", FileItemState.CUT in state || FileItemState.UNAVAILABLE in state);
         toggle_class ("drop-target", FileItemState.DROP_TARGET in state);
         label.label = item != null ? item.get_display_name () : "";
         icon.show_item (item, metrics.icon);

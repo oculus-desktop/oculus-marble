@@ -120,7 +120,7 @@ public class FileGrid : Gtk.Widget {
         css.load_from_string (CSS);
         var display = Gdk.Display.get_default ();
         if (display != null) {
-            Gtk.StyleContext.add_provider_for_display (display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+            Gtk.StyleContext.add_provider_for_display (display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
             // For stylesheets that name their colours as libadwaita does; a theme's own definitions win over these
             var names = new Gtk.CssProvider ();
             names.load_from_string (FALLBACK_COLORS);
@@ -134,34 +134,49 @@ public class FileGrid : Gtk.Widget {
         @define-color selected_bg_color alpha(@accent_bg_color, 0.25);
     """;
 
-    // The colours are the theme's. The hidden look takes a channel value v to 0.6v + 60, or 0.6v + 10 on a dark theme
+    // Colours are Granite's (its custom properties), or else the theme's named colours. Everything that could move a
+    // cell is set to nothing here, so that no theme's spacing adds to the fixed geometry. The hidden look takes a channel
+    // value v to 0.6v + 60, or 0.6v + 10 on a dark theme
     private const string CSS = """
-        filegrid { background: @base_color; }
-        filegrid gridview { background: none; }
+        filegrid, filegrid scrolledwindow, filegrid gridview, filegrid gridview > child,
+        filecell, filecell > fileicon, filecell > label, filecell > image {
+            margin: 0; padding: 0; border: none; border-spacing: 0; min-width: 0; min-height: 0;
+        }
+        filecell > label { line-height: normal; letter-spacing: 0; }
+        filegrid { background-color: var(--bg-level-1, @base_color); }
+        filegrid scrolledwindow, filegrid gridview { background: none; box-shadow: none; }
         filegrid gridview > child,
         filegrid gridview > child:selected,
         filegrid gridview > child:hover,
-        filegrid gridview > child:focus-visible,
+        filegrid gridview > child:focus:focus-visible,
         filegrid gridview > child:backdrop {
-            background: none; border: none; border-radius: 0; box-shadow: none; outline: none; padding: 0; margin: 0;
-            color: @text_color;
+            background: none; border-radius: 0; box-shadow: none; outline: none; transition: none;
+            color: var(--fg-color, @text_color);
         }
         filegrid > scrollbar { opacity: 0; transition: opacity 200ms; }
         filegrid > scrollbar.active, filegrid > scrollbar:hover { opacity: 1; }
-        filecell { border-radius: 0.25rem; color: @text_color; }
-        filecell.selected { background: alpha(@text_color, 0.15); }
-        filegrid:focus-within filecell.selected:not(.renaming) { background: @selected_bg_color; }
+        filegrid > rubberband {
+            /* Granite's selection colour is opaque on a dark theme, which would hide what the band is over */
+            background-color: alpha(@accent_color, 0.15);
+            border: 1px solid alpha(@accent_color, 0.5);
+            border-radius: var(--control-radius, 0.25rem);
+        }
+        filecell { border-radius: 0.25rem; color: var(--fg-color, @text_color); }
+        filecell.selected { background-color: color-mix(in srgb, var(--fg-color, @text_color) 15%, transparent); }
+        filegrid:focus-within filecell.selected:not(.renaming) {
+            background-color: var(--selected-bg-color, @selected_bg_color);
+        }
         filecell .helper { opacity: 0; }
         filecell.selected .helper { opacity: 1; }
         filecell:hover:not(.selected) .helper,
-        filecell.drop-target:not(.selected) .helper { opacity: 1; filter: grayscale(1) opacity(0.45) brightness(1.1); }
+        filecell.drop-target:not(.selected) .helper { opacity: 1; filter: grayscale(1) brightness(1.35); }
         filecell:hover .icon,
         filecell.drop-target .icon { filter: brightness(1.2); }
-        filecell.dimmed .icon { filter: contrast(0.5604) brightness(1.0706); }
-        filecell.dimmed:hover .icon { filter: contrast(0.5604) brightness(1.0706) brightness(1.2); }
-        filecell.night.dimmed .icon { filter: contrast(0.885) brightness(0.678); }
-        filecell.night.dimmed:hover .icon { filter: contrast(0.885) brightness(0.678) brightness(1.2); }
-        filecell.cut .icon { opacity: 0.5; }
+        filecell.file-hidden .icon { filter: contrast(0.5604) brightness(1.0706); }
+        filecell.file-hidden:hover .icon { filter: contrast(0.5604) brightness(1.0706) brightness(1.2); }
+        filecell.night.file-hidden .icon { filter: contrast(0.885) brightness(0.678); }
+        filecell.night.file-hidden:hover .icon { filter: contrast(0.885) brightness(0.678) brightness(1.2); }
+        filecell.file-cut .icon { opacity: 0.5; }
     """;
 
     public FileGrid (Gtk.SelectionModel model) {

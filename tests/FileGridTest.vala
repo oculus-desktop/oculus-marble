@@ -223,8 +223,8 @@ private void test_states () {
     item.tagged = true;
     item.changed ();
     f.spin ();
-    assert_true (cell.has_css_class ("dimmed"));
-    assert_true (cell.has_css_class ("cut"));
+    assert_true (cell.has_css_class ("file-hidden"));
+    assert_true (cell.has_css_class ("file-cut"));
     assert_true (cell.has_css_class ("drop-target"));
 
     // A large and a small thumbnail, and the dark card
@@ -253,8 +253,8 @@ private void test_states () {
     item.thumbnail = null;
     item.changed ();
     f.spin ();
-    assert_false (cell.has_css_class ("dimmed"));
-    assert_true (cell.has_css_class ("cut"));
+    assert_false (cell.has_css_class ("file-hidden"));
+    assert_true (cell.has_css_class ("file-cut"));
 
     var plain = new Plain ();
     assert_null (plain.get_thumbnail (64, 1));
@@ -533,6 +533,42 @@ private void test_disposal () {
     assert_null (item_ref.get ());
 }
 
+/** A theme that spaces grid views out, as Granite's and libadwaita's do, only more so */
+private void test_theme_spacing () {
+    var theme = new Gtk.CssProvider ();
+    theme.load_from_string ("""
+        gridview { padding: 1rem; border-spacing: 1rem; margin: 5px; }
+        gridview > child { padding: 3px; margin: 3px; border: 2px solid red; min-height: 400px; }
+        scrolledwindow, label, image { padding: 4px; margin: 4px; }
+    """);
+    Gtk.StyleContext.add_provider_for_display (Gdk.Display.get_default (), theme,
+                                               Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+    f.spin ();
+    assert_allocations ();
+    Gtk.StyleContext.remove_provider_for_display (Gdk.Display.get_default (), theme);
+}
+
+private void test_allocations () {
+    assert_allocations ();
+}
+
+/** The default zoom: cells 120 wide at a pitch of 137, rows 17 apart, 6 from the edges */
+private void assert_allocations () {
+    var tall = 119 + line_height () - 15;
+    for (uint i = 0; i < 12; i++) {
+        var r = f.bounds (i);
+        assert_cmpint ((int) r.origin.x, CompareOperator.EQ, 6 + 137 * (int) (i % 5));
+        assert_cmpint ((int) r.origin.y, CompareOperator.EQ, 6 + (tall + 17) * (int) (i / 5));
+        assert_cmpint ((int) r.size.width, CompareOperator.EQ, 120);
+        assert_cmpint ((int) r.size.height, CompareOperator.EQ, tall);
+    }
+    var cell = f.grid.get_cell (0);
+    Graphene.Rect icon = {};
+    assert_true (cell.get_first_child ().compute_bounds (cell, out icon));
+    assert_cmpint ((int) icon.origin.x, CompareOperator.EQ, 28);
+    assert_cmpint ((int) icon.origin.y, CompareOperator.EQ, 8);
+}
+
 private void add (string name, TestFixtureFunc test) {
     TestSuite.get_root ().add (new TestCase (name, set_up, test, tear_down));
 }
@@ -545,6 +581,16 @@ public int main (string[] args) {
     Gtk.Settings.get_default ().gtk_enable_animations = false;
     Gtk.Settings.get_default ().gtk_font_name = "Inter 9";
 
+    // Run a second time as a Granite 9 application
+    if (Environment.get_variable ("MARBLE_TEST_GRANITE") != null) {
+        // Granite warns where there is no settings portal, as on the private test bus
+        Log.set_always_fatal (LogLevelFlags.LEVEL_ERROR | LogLevelFlags.LEVEL_CRITICAL);
+        Adw.init ();
+        Granite.init ();
+    }
+
+    add ("allocations", (TestFixtureFunc) test_allocations);
+    add ("theme-spacing", (TestFixtureFunc) test_theme_spacing);
     add ("geometry", (TestFixtureFunc) test_geometry);
     add ("metrics", (TestFixtureFunc) test_metrics);
     add ("names", (TestFixtureFunc) test_names);

@@ -9,7 +9,7 @@ package per Granite major, and a toolkit-free part under all of them.
 | `widgets/` the Ask panel source, shared by both builds | | |
 | `gtk4/SourceList.vala` (`Marble.SourceList`): elementary's source list for app sidebars (Code, Mail) | `oculus-marble7`, `oculus-marble9` | built, tested |
 | `gtk4/SettingsView.vala` (`Marble.SettingsView`): settings pages with tabs and search (Oculus Web) | `oculus-marble7`, `oculus-marble9` | built, tested |
-| `gtk4/FileGrid.vala`, `FileCell.vala`, `FileItem.vala` (`Marble.FileGrid`): a file manager's icon view over an app's own model, no file-system code | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen with the elementary stylesheet |
+| `gtk4/FileGrid.vala`, `FileCell.vala`, `FileItem.vala` (`Marble.FileGrid`): a file manager's icon view over an app's own model, no file-system code | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
 | `gtk4/` widgets for Granite 9 (GTK 4) | `oculus-marble9` | built, checked off-screen |
 | `gtk3/` widgets for Granite 6 (GTK 3: Files) | `oculus-marble6` | built, checked off-screen |
 | `gtk4/` widgets for Granite 7 (GTK 4: Terminal, Code) | `oculus-marble7` | built |
@@ -97,8 +97,8 @@ keeps the outer back button. `Marble.StackSwitcher.style ()` gives tabs inside a
 `changed`). It reports `activated`, `context_menu_requested`, `middle_clicked`, `characters_typed`, `drag_requested`,
 `drop_hover`, `dropped` and `rename_requested` (give the cell a text field with `FileCell.set_editor`), and offers
 `zoom_level` (0 to 5), `select`, `select_all`, `reveal`, `hit_test` and `start_rename`. Showing hidden files, sorting,
-menus and everything that touches files is the app's. `-Dexamples=true` builds `tests/file-grid-example`;
-`tests/file-grid-shots.py` compares it pixel by pixel with a reference file manager, and `meson test --benchmark` times it
+menus and everything that touches files is the app's. Its geometry does not follow the theme: theme spacing is set to nothing, and only colours and control looks come from Granite. `-Dexamples=true` builds `tests/file-grid-example`;
+`tests/file-grid-shots.py` compares it pixel by pixel with a reference file manager (as a Granite 9 application; with `ELEMENTARY=1`, under the elementary stylesheet), and `meson test --benchmark` times it
 with 50,000 items.
 
 ## One source, two toolkits

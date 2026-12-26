@@ -35,7 +35,10 @@ if get_option('granite').contains('9')
     file_grid_test = executable(
         'file-grid-test',
         files('tests/FileGridTest.vala', 'gtk4/FileItem.vala', 'gtk4/FileCell.vala', 'gtk4/FileGrid.vala'),
-        dependencies: [dependency('gtk4', version: '>= 4.14'), meson.get_compiler('c').find_library('m', required: false)],
+        dependencies: [dependency('gtk4', version: '>= 4.14'), dependency('granite-9'),
+                       dependency('libadwaita-1', version: '>= 1.4'),
+                       meson.get_compiler('c').find_library('m', required: false)],
     )
     test('file-grid-9', file_grid_test, timeout: 120)
+    test('file-grid-granite-9', file_grid_test, env: {'MARBLE_TEST_GRANITE': '1'}, timeout: 120)
 endif

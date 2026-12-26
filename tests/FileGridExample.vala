@@ -81,13 +81,18 @@ private class Example : Gtk.Application {
         if (Environment.get_variable ("RTL") != null) {
             Gtk.Widget.set_default_direction (Gtk.TextDirection.RTL);
         }
-        // With GRANITE set, as a Granite 9 application with libadwaita's style; otherwise with the elementary stylesheet
-        // that the reference build of the comparison uses
-        if (Environment.get_variable ("GRANITE") != null) {
+        // A Granite 9 application with libadwaita, as the real one; with ELEMENTARY set, the elementary stylesheet alone
+        var dark = Environment.get_variable ("SCHEME") == "dark";
+        if (Environment.get_variable ("ELEMENTARY") == null) {
             Adw.init ();
             Granite.init ();
+            // libadwaita ignores gtk-application-prefer-dark-theme
+            Adw.StyleManager.get_default ().color_scheme = dark ? Adw.ColorScheme.FORCE_DARK
+                                                                : Adw.ColorScheme.FORCE_LIGHT;
+            settings.gtk_interface_color_scheme = dark ? Gtk.InterfaceColorScheme.DARK : Gtk.InterfaceColorScheme.LIGHT;
+        } else {
+            settings.gtk_application_prefer_dark_theme = dark;
         }
-        settings.gtk_application_prefer_dark_theme = Environment.get_variable ("SCHEME") == "dark";
 
         load ();
         grid = new Marble.FileGrid (new Gtk.MultiSelection (store));
