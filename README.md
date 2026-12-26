@@ -16,6 +16,8 @@ package per Granite major, and a toolkit-free part under all of them.
 | `gtk4/` widgets for Granite 9 (GTK 4) | `oculus-marble9` | built, checked off-screen |
 | `gtk3/` widgets for Granite 6 (GTK 3: Files) | `oculus-marble6` | built, checked off-screen |
 | `gtk4/` widgets for Granite 7 (GTK 4: Terminal, Code) | `oculus-marble7` | built |
+| `gtk4/NavigationBar.vala` (`Marble.NavigationBar`): the address or path bar of a header bar | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
+| `gtk4/Breadcrumbs.vala` (`Marble.Breadcrumbs`): a path as chevron crumbs that shrink when too long | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
 
 ## The client
 
@@ -109,6 +111,19 @@ Granite. Give text functions and sorters that do not hold the view's owner, or d
 any reference cycle. `-Dexamples=true` builds `tests/file-view-example`; `tests/file-view-shots.py` compares it pixel by
 pixel with a reference file manager (as a Granite 9 application; with `ELEMENTARY=1`, under the elementary stylesheet),
 and `meson test --benchmark` times the views.
+
+## The navigation bar and breadcrumbs
+
+`Marble.NavigationBar` is a header bar's title widget: a left button (`left_icon_name`, `left_popover` or
+`left_activated`), a field showing the app's `content` at rest and an entry while edited (`address` is what editing starts
+from; `start_editing`, `start_search`, `accepted`, `text_edited`), a refresh button that stops while `loading`, and a
+`progress` line. It is 32 px high and widens with the window up to 860. The app fills `suggestions.child` and calls
+`show_suggestions`, moves its selection on `suggestion_move`, and offers inline completion with `completion`. Ctrl+L edits
+the address; `keep_buttons_while_editing` and `select_all_on_click = false` give a file manager's behaviour.
+
+`Marble.Breadcrumbs` shows `Marble.Crumb`s (`set_crumbs`), with `activated` (with the modifiers), `middle_clicked`,
+`context_menu_requested`, `drop_hover` and `dropped` by index. What a crumb or an address means is the app's.
+`-Dexamples=true` builds `tests/navigation-example`.
 
 ## One source, two toolkits
 

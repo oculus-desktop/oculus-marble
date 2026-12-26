@@ -166,3 +166,14 @@ if get_option('granite').contains('9')
     )
     benchmark('file-grid-50k', file_grid_bench, timeout: 300)
 endif
+
+# The navigation bar and breadcrumbs, to try by hand and for comparison shots
+if get_option('examples') and get_option('granite').contains('9')
+    executable(
+        'navigation-example',
+        'NavigationExample.vala',
+        dependencies: [marble9_dep],
+        vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1',
+                    '--vapidir', meson.project_build_root() / 'gtk4', '--pkg', 'marble-9'],
+    )
+endif
