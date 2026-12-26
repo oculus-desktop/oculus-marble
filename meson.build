@@ -28,3 +28,14 @@ if get_option('granite').contains('7') or get_option('granite').contains('9')
     subdir('gtk4')
 endif
 subdir('tests')
+
+# The icon view's test; needs a display. It is built here, from the sources, so that it can drive what gestures would:
+# valac cannot mix sources from sibling folders
+if get_option('granite').contains('9')
+    file_grid_test = executable(
+        'file-grid-test',
+        files('tests/FileGridTest.vala', 'gtk4/FileItem.vala', 'gtk4/FileCell.vala', 'gtk4/FileGrid.vala'),
+        dependencies: [dependency('gtk4', version: '>= 4.14'), meson.get_compiler('c').find_library('m', required: false)],
+    )
+    test('file-grid-9', file_grid_test, timeout: 120)
+endif

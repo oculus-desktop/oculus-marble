@@ -143,3 +143,26 @@ foreach major : get_option('granite')
     test('vapi-deps-' + major, find_program('bash'), args: [files('vapi-deps-test.sh'), find_program('valac'), major,
          meson.project_build_root() / 'core', meson.project_build_root() / (major == '6' ? 'gtk3' : 'gtk4')], timeout: 60)
 endforeach
+
+# A folder in the icon view, for comparison shots
+if get_option('examples') and get_option('granite').contains('9')
+    executable(
+        'file-grid-example',
+        'FileGridExample.vala',
+        dependencies: [marble9_dep],
+        vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1',
+                    '--vapidir', meson.project_build_root() / 'gtk4', '--pkg', 'marble-9'],
+    )
+endif
+
+# How long the icon view takes with 50,000 items: meson test --benchmark, on a display
+if get_option('granite').contains('9')
+    file_grid_bench = executable(
+        'file-grid-bench',
+        'FileGridBench.vala',
+        dependencies: [marble9_dep],
+        vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1',
+                    '--vapidir', meson.project_build_root() / 'gtk4', '--pkg', 'marble-9'],
+    )
+    benchmark('file-grid-50k', file_grid_bench, timeout: 300)
+endif

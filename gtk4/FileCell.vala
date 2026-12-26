@@ -1,0 +1,394 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Oculus Desktop Project
+ */
+
+namespace Marble {
+
+/** The sizes of one zoom level, in logical pixels */
+internal struct FileMetrics {
+    public int icon;
+    public int cell;
+    public int gap;
+    public int icon_x;
+    public int wrap;
+    public int text_y;
+    /** Space below the last line of the name */
+    public int bottom;
+    public int helper;
+
+    public const int LEVELS = 6;
+    public const int ICON_Y = 8;
+    public const int MARGIN = 6;
+
+    public static FileMetrics for_level (int level) {
+        const int[] ICON = { 48, 64, 96, 128, 192, 256 };
+        const int[] CELL = { 103, 120, 156, 178, 223, 278 };
+        const int[] GAP = { 14, 17, 24, 28, 36, 40 };
+        const int[] WRAP = { 79, 96, 130, 150, 193, 208 };
+        const int[] TEXT_Y = { 67, 83, 116, 150, 215, 282 };
+        const int[] ONE_LINE = { 103, 119, 155, 191, 259, 331 };
+
+        var i = level.clamp (0, LEVELS - 1);
+        return {
+            ICON[i], CELL[i], GAP[i], (CELL[i] - ICON[i]) / 2, WRAP[i], TEXT_Y[i], ONE_LINE[i] - TEXT_Y[i] - 15,
+            i == 0 ? 16 : 24
+        };
+    }
+
+    public int helper_x () {
+        return helper == 16 ? icon_x - 4 : int.max (MARGIN, icon_x - 12);
+    }
+
+    public Graphene.Rect helper_rect (bool rtl) {
+        var x = rtl ? cell - helper_x () - helper : helper_x ();
+        return { { x, MARGIN }, { helper, helper } };
+    }
+
+    /** Where the n-th emblem from the bottom goes. Right to left is not a mirror image */
+    public Graphene.Rect emblem_rect (int n, bool rtl) {
+        var x = rtl ? int.max (icon_x - 12, 14) : int.min (icon_x + icon - 12, cell - 30);
+        return { { x, ICON_Y + icon - 14 - 16 * n }, { 16, 16 } };
+    }
+
+    /** The rename field of a cell `height` high */
+    public Graphene.Rect editor_rect (int height) {
+        var top = ICON_Y + icon + 2;
+        return { { 6, top }, { cell - 12, int.max (0, height - 6 - top) } };
+    }
+}
+
+/** The icon box: the theme icon, or a thumbnail, with the card that pictures sit on */
+private class FileIcon : Gtk.Widget {
+    public const int SHADOW = 8;
+
+    private FileItem? item;
+    private int size = 64;
+
+    class construct {
+        set_css_name ("fileicon");
+    }
+
+    construct {
+        can_target = false;
+        add_css_class ("icon");
+    }
+
+    public void show_item (FileItem? item, int size) {
+        this.item = item;
+        this.size = size;
+        queue_draw ();
+    }
+
+    public override void snapshot (Gtk.Snapshot snapshot) {
+        if (item == null) {
+            return;
+        }
+
+        var image = FileItemState.IMAGE in item.get_state ();
+        if (image) {
+            snapshot_card (snapshot);
+        }
+
+        var thumbnail = item.get_thumbnail (size, scale_factor);
+        if (thumbnail == null) {
+            var theme = Gtk.IconTheme.get_for_display (get_display ());
+            thumbnail = theme.lookup_by_gicon (item.get_icon (), size, scale_factor, get_direction (), 0);
+            thumbnail.snapshot (snapshot, size, size);
+        } else {
+            // Fitted to the box, never enlarged
+            double w = thumbnail.get_intrinsic_width (), h = thumbnail.get_intrinsic_height ();
+            if (w <= 0 || h <= 0) {
+                w = h = size;
+            }
+            var fit = double.min (1.0, size / double.max (w, h));
+            w = Math.round (w * fit);
+            h = Math.round (h * fit);
+            snapshot.save ();
+            snapshot.translate ({ (float) Math.floor ((size - w) / 2), (float) Math.floor ((size - h) / 2) });
+            thumbnail.snapshot (snapshot, w, h);
+            snapshot.restore ();
+        }
+
+        if (image && dark ()) {
+            Gdk.RGBA line = { 1, 1, 1, 0.07f };
+            snapshot.append_color (line, { { 0, 0 }, { size, 1 } });
+            snapshot.append_color (line, { { 0, size - 1 }, { size, 1 } });
+        }
+    }
+
+    private bool dark () {
+        // The theme's text colour is light on a dark theme
+        var text = get_color ();
+        return text.red + text.green + text.blue > 1.5f;
+    }
+
+    private void snapshot_card (Gtk.Snapshot snapshot) {
+        var night = dark ();
+        Graphene.Rect box = { { 0, 0 }, { size, size } };
+        Gsk.RoundedRect outline = {};
+        outline.init_from_rect ({ { -1, -1 }, { size + 2, size + 2 } }, 0);
+        // A soft shadow to the sides only (its ends are under the card), and a line of shadow below
+        Gsk.RoundedRect inset = {};
+        inset.init_from_rect ({ { -1, SHADOW - 1 }, { size + 2, size + 2 - 2 * SHADOW } }, 0);
+        snapshot.append_outset_shadow (inset, { 0, 0, 0, night ? 0.35f : 0.12f }, 0, 0, 0, SHADOW);
+        snapshot.append_outset_shadow (outline, { 0, 0, 0, night ? 0.3f : 0.19f }, 0, 1, 0, 0);
+
+        Gdk.RGBA light = night ? Gdk.RGBA () { red = 58f / 255, green = 58f / 255, blue = 58f / 255, alpha = 1 }
+                               : Gdk.RGBA () { red = 1, green = 1, blue = 1, alpha = 1 };
+        var v = night ? 55f / 255 : 242f / 255;
+        Gdk.RGBA other = { v, v, v, 1 };
+        snapshot.append_color (light, box);
+        for (int y = 0; y < size; y += 12) {
+            for (int x = (y / 12 % 2 == 0) ? 12 : 0; x < size; x += 24) {
+                snapshot.append_color (other, { { x, y }, { int.min (12, size - x), int.min (12, size - y) } });
+            }
+        }
+
+        Gdk.RGBA top = { 0, 0, 0, night ? 0.2f : 0.12f };
+        Gdk.RGBA side = { 0, 0, 0, night ? 0.25f : 0.17f };
+        Gdk.RGBA bottom = { 0, 0, 0, night ? 0.4f : 0.31f };
+        float[] widths = { 1, 1, 1, 1 };
+        Gdk.RGBA[] colors = { top, side, bottom, side };
+        snapshot.append_border (outline, widths, colors);
+    }
+}
+
+/**
+ * One cell of a {@link Marble.FileGrid}: icon, name, emblems and the selection check mark.
+ *
+ * The parts are ordinary widgets; the cell places them itself, as their positions are fixed for each zoom level and
+ * overlap one another, which no stock container can say.
+ */
+public class FileCell : Gtk.Widget {
+    public FileItem? item { get; private set; }
+    private bool _selected;
+    public bool selected {
+        get { return _selected; }
+        set {
+            _selected = value;
+            toggle_class ("selected", value);
+        }
+    }
+
+    private FileIcon icon = new FileIcon ();
+    private Gtk.Label label = new Gtk.Label (null);
+    private Gtk.Image helper = new Gtk.Image.from_icon_name ("selection-checked");
+    private GenericArray<Gtk.Image> emblems = new GenericArray<Gtk.Image> ();
+    private Gtk.Widget? editor;
+    private FileMetrics metrics = FileMetrics.for_level (1);
+
+    class construct {
+        set_css_name ("filecell");
+    }
+
+    construct {
+        halign = Gtk.Align.START;
+        overflow = Gtk.Overflow.VISIBLE;
+
+        label.wrap = true;
+        label.wrap_mode = Pango.WrapMode.WORD_CHAR;
+        label.lines = 5;
+        label.ellipsize = Pango.EllipsizeMode.END;
+        label.justify = Gtk.Justification.CENTER;
+        // The wrap width comes from the allocation alone
+        label.max_width_chars = 1;
+        label.yalign = 0;
+        var attributes = new Pango.AttrList ();
+        attributes.insert (Pango.attr_insert_hyphens_new (false));
+        label.attributes = attributes;
+
+        helper.add_css_class ("helper");
+        helper.can_target = false;
+
+        icon.set_parent (this);
+        label.set_parent (this);
+        helper.set_parent (this);
+    }
+
+    public override void dispose () {
+        unbind ();
+        set_editor (null);
+        icon.unparent ();
+        label.unparent ();
+        helper.unparent ();
+        for (uint i = 0; i < emblems.length; i++) {
+            emblems[i].unparent ();
+        }
+        emblems.length = 0;
+        base.dispose ();
+    }
+
+    public void bind (FileItem item) {
+        unbind ();
+        this.item = item;
+        item.changed.connect (refresh);
+        refresh ();
+    }
+
+    public void unbind () {
+        if (item != null) {
+            item.changed.disconnect (refresh);
+            item = null;
+        }
+        selected = false;
+    }
+
+    public void set_zoom_level (int level) {
+        metrics = FileMetrics.for_level (level);
+        helper.pixel_size = metrics.helper;
+        refresh ();
+    }
+
+    /**
+     * Puts a widget (a text field, for renaming) in the place of the name, or takes it away with null. It is given the
+     * rename field's rectangle and does not change the cell's size.
+     */
+    public void set_editor (Gtk.Widget? widget) {
+        if (editor != null) {
+            editor.unparent ();
+        }
+        editor = widget;
+        if (editor != null) {
+            editor.set_parent (this);
+        }
+        label.set_child_visible (editor == null);
+        toggle_class ("renaming", editor != null);
+        queue_resize ();
+    }
+
+    /** The rename field's rectangle, in the cell */
+    public Graphene.Rect get_editor_rect () {
+        return metrics.editor_rect (get_height ());
+    }
+
+    /** From the icon box to the bottom of the last line of the name, in the cell */
+    public Graphene.Rect get_name_rect () {
+        var top = FileMetrics.ICON_Y + metrics.icon + 2;
+        var bottom = metrics.text_y + label.get_height ();
+        return { { FileMetrics.MARGIN, top }, { metrics.cell - 2 * FileMetrics.MARGIN, bottom - top } };
+    }
+
+    public Graphene.Rect get_icon_rect () {
+        return { { metrics.icon_x, FileMetrics.ICON_Y }, { metrics.icon, metrics.icon } };
+    }
+
+    public Graphene.Rect get_helper_rect () {
+        return metrics.helper_rect (get_direction () == Gtk.TextDirection.RTL);
+    }
+
+    // Dimming goes towards a different grey on a dark theme, which a style sheet cannot tell by itself
+    public override void css_changed (Gtk.CssStyleChange change) {
+        base.css_changed (change);
+        var text = get_color ();
+        var night = text.red + text.green + text.blue > 1.5f;
+        if (night != has_css_class ("night")) {
+            toggle_class ("night", night);
+        }
+    }
+
+    private void toggle_class (string name, bool on) {
+        if (on) {
+            add_css_class (name);
+        } else {
+            remove_css_class (name);
+        }
+    }
+
+    private void refresh () {
+        var state = item != null ? item.get_state () : FileItemState.NONE;
+        toggle_class ("dimmed", FileItemState.HIDDEN in state);
+        toggle_class ("cut", FileItemState.CUT in state || FileItemState.UNAVAILABLE in state);
+        toggle_class ("drop-target", FileItemState.DROP_TARGET in state);
+        label.label = item != null ? item.get_display_name () : "";
+        icon.show_item (item, metrics.icon);
+
+        string[] names = item != null ? item.get_emblems () : new string[0];
+        while (emblems.length > names.length) {
+            emblems[emblems.length - 1].unparent ();
+            emblems.remove_index (emblems.length - 1);
+        }
+        for (int i = 0; i < names.length; i++) {
+            if (i == emblems.length) {
+                var image = new Gtk.Image ();
+                image.pixel_size = 16;
+                image.can_target = false;
+                image.add_css_class ("emblem");
+                image.insert_before (this, helper);
+                emblems.add (image);
+            }
+            emblems[i].icon_name = names[i];
+        }
+        queue_resize ();
+    }
+
+    public override Gtk.SizeRequestMode get_request_mode () {
+        return Gtk.SizeRequestMode.CONSTANT_SIZE;
+    }
+
+    public override void measure (Gtk.Orientation orientation, int for_size, out int minimum, out int natural,
+                                  out int minimum_baseline, out int natural_baseline) {
+        minimum_baseline = natural_baseline = -1;
+        if (orientation == Gtk.Orientation.HORIZONTAL) {
+            minimum = natural = metrics.cell;
+            return;
+        }
+
+        int label_min, label_natural;
+        label.measure (Gtk.Orientation.VERTICAL, metrics.wrap, out label_min, out label_natural, null, null);
+        minimum = natural = metrics.text_y + label_natural + metrics.bottom;
+    }
+
+    public override void size_allocate (int width, int height, int baseline) {
+        var rtl = get_direction () == Gtk.TextDirection.RTL;
+        place (icon, get_icon_rect ());
+
+        int label_min, label_natural;
+        label.measure (Gtk.Orientation.VERTICAL, metrics.wrap, out label_min, out label_natural, null, null);
+        var x = (metrics.cell - metrics.wrap) / 2;
+        // Where the widest line cannot be centred exactly, the name goes to the right of centre
+        var layout = label.create_pango_layout (label.label);
+        layout.set_width (metrics.wrap * Pango.SCALE);
+        layout.set_wrap (Pango.WrapMode.WORD_CHAR);
+        int text_width;
+        layout.get_pixel_size (out text_width, null);
+        if ((metrics.wrap - text_width) % 2 == 1) {
+            x++;
+        }
+        place (label, { { x, metrics.text_y }, { metrics.wrap, label_natural } });
+        place (helper, metrics.helper_rect (rtl));
+        for (int i = 0; i < emblems.length; i++) {
+            place (emblems[i], metrics.emblem_rect (i, rtl));
+        }
+        if (editor != null) {
+            place (editor, metrics.editor_rect (height));
+        }
+    }
+
+    private void place (Gtk.Widget child, Graphene.Rect rect) {
+        // A widget has to be measured before it is allocated
+        child.measure (Gtk.Orientation.HORIZONTAL, -1, null, null, null, null);
+        Gtk.Allocation allocation = { (int) rect.origin.x, (int) rect.origin.y,
+                                      (int) rect.size.width, (int) rect.size.height };
+        child.allocate_size (allocation, -1);
+    }
+
+    public override void snapshot (Gtk.Snapshot snapshot) {
+        Gdk.RGBA tag = {};
+        if (item != null && editor == null && item.get_color_tag (out tag)) {
+            var layout = label.get_layout ();
+            Pango.Rectangle logical;
+            layout.get_pixel_extents (null, out logical);
+            Graphene.Rect rect = { { (metrics.cell - logical.width) / 2 - 3, metrics.text_y },
+                                   { logical.width + 6, logical.height } };
+            Gsk.RoundedRect rounded = {};
+            rounded.init_from_rect (rect, 3);
+            snapshot.push_rounded_clip (rounded);
+            snapshot.append_color (tag, rect);
+            snapshot.pop ();
+        }
+        base.snapshot (snapshot);
+    }
+}
+
+}
