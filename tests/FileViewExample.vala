@@ -163,6 +163,11 @@ private class Example : Gtk.Application {
         var keys = new Gtk.EventControllerKey () { propagation_phase = Gtk.PropagationPhase.CAPTURE };
         keys.key_pressed.connect (on_key);
 
+        var css = new Gtk.CssProvider ();
+        css.load_from_string (".preview-text, .preview-text > text { background: var(--bg-level-1, @base_color); }");
+        Gtk.StyleContext.add_provider_for_display (Gdk.Display.get_default (), css,
+                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+
         var fixed = new Gtk.Fixed ();
         fixed.put (view, 332, 140);
         var window = new Gtk.ApplicationWindow (this) { child = fixed, decorated = false };
@@ -260,7 +265,8 @@ private class Example : Gtk.Application {
             picture.set_size_request (512, 512);
             box.append (picture);
         } else if (text && entry.file != null) {
-            var view = new Gtk.TextView () { editable = false, left_margin = 10, top_margin = 10 };
+            var view = new Gtk.TextView () { editable = false, left_margin = 12, top_margin = 12 };
+            view.add_css_class ("preview-text");
             try {
                 uint8[] contents;
                 entry.file.load_contents (null, out contents, null);
@@ -275,15 +281,18 @@ private class Example : Gtk.Application {
             box.append (new Gtk.Image.from_gicon (entry.icon) { pixel_size = 48, margin_top = 167 });
             box.set_size_request (151, -1);
         }
-        var facts = new Gtk.Grid () { column_spacing = 6, row_spacing = 6, halign = Gtk.Align.CENTER };
+        // Under a preview the rows sit towards the start, their colons in one place; in the narrow pane, in the middle
+        var wide = (image || text) && entry.file != null;
+        var facts = new Gtk.Grid () {
+            column_spacing = 6, row_spacing = 6, halign = wide ? Gtk.Align.START : Gtk.Align.CENTER
+        };
         string[] labels = { "Name:", "Size:", "Modified:" };
         string[] values = { entry.name, entry.size_text (), entry.date_text () };
         for (int i = 0; i < labels.length; i++) {
-            facts.attach (new Gtk.Label (labels[i]) { xalign = 1 }, 0, i);
+            facts.attach (new Gtk.Label (labels[i]) { xalign = 1, width_request = wide ? 78 : -1 }, 0, i);
             facts.attach (new Gtk.Label (values[i]) { xalign = 0, ellipsize = Pango.EllipsizeMode.END }, 1, i);
         }
         box.append (facts);
-        box.add_css_class ("view");
         return box;
     }
 

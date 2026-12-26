@@ -779,6 +779,26 @@ private void test_columns_pane_and_separators () {
     assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 1);
     assert_true (c.columns.pane.compute_bounds (c.columns, out rect));
     assert_cmpint ((int) rect.size.width, CompareOperator.EQ, 536);
+    // The column's own line is the only one between them
+    assert_cmpint ((int) rect.origin.x, CompareOperator.EQ, 808 - 536);
+    var separator = c.columns.columns[0].get_next_sibling ();
+    Graphene.Rect line = {};
+    assert_true (separator.compute_bounds (c.columns, out line));
+    assert_cmpint ((int) line.origin.x, CompareOperator.EQ, 808 - 536 - 1);
+    int lines = 0;
+    for (var child = separator.get_parent ().get_first_child (); child != null; child = child.get_next_sibling ()) {
+        if (child is Gtk.Separator && child.get_child_visible ()) {
+            lines++;
+        }
+    }
+    assert_cmpint (lines, CompareOperator.EQ, 1);
+    // A thin indicator along the bottom, whatever the theme makes of scrollbars
+    var bar = c.columns.scrolled.get_hscrollbar ();
+    // The range's trough's slider
+    var slider = bar.get_first_child ().get_first_child ().get_first_child ();
+    assert_true (slider.compute_bounds (c.columns, out line));
+    assert_cmpint ((int) line.size.height, CompareOperator.LE, 8);
+    assert_cmpint ((int) line.origin.x, CompareOperator.GE, 6);
     c.click (0, 0, 60);
     c.click (1, 1, 60);
     c.click (0, 2, 60);

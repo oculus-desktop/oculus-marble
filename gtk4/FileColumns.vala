@@ -203,6 +203,21 @@ public class FileColumns : Gtk.Widget, FileView {
         filecolumns label.empty {
             background-color: var(--bg-level-1, @base_color); font-size: 16pt; font-weight: 300;
         }
+        /* The sideways indicator is a thin line over what is shown, thicker under the pointer to be taken hold of */
+        filecolumns > scrolledwindow > scrollbar.horizontal,
+        filecolumns > scrolledwindow > scrollbar.horizontal > range,
+        filecolumns > scrolledwindow > scrollbar.horizontal > range > trough {
+            margin: 0; padding: 0; border: none; outline: none; box-shadow: none; background: none;
+            min-width: 0; min-height: 0;
+        }
+        filecolumns > scrolledwindow > scrollbar.horizontal > range { padding: 0 6px 2px; }
+        filecolumns > scrolledwindow > scrollbar.horizontal > range > trough > slider {
+            margin: 0; padding: 0; border: none; outline: none; box-shadow: none; border-radius: 99px;
+            min-width: 40px; min-height: 4px;
+            background-color: color-mix(in srgb, var(--fg-color, @text_color) 60%, transparent);
+        }
+        filecolumns > scrolledwindow > scrollbar.horizontal.hovering > range > trough > slider,
+        filecolumns > scrolledwindow > scrollbar.horizontal.dragging > range > trough > slider { min-height: 8px; }
     """;
 
     static construct {
@@ -473,7 +488,7 @@ public class FileColumns : Gtk.Widget, FileView {
         for (uint i = 0; i < columns.length; i++) {
             total += is_empty (i) ? columns[i].width : columns[i].width + 1;
         }
-        return pane != null ? total + 1 + pane_size () : total;
+        return pane != null ? total + pane_size () : total;
     }
 
     private void put (Gtk.Widget child, int x, int width, int total, int height) {
@@ -501,8 +516,12 @@ public class FileColumns : Gtk.Widget, FileView {
         empty.set_child_visible (nothing);
         if (pane != null) {
             var size = pane_size ();
-            var at = int.max (x + 1, width - size);
-            put (pane_separator, at - 1, 1, width, height);
+            var at = int.max (x, width - size);
+            // Right after the last column, that column's line is the pane's too
+            pane_separator.set_child_visible (at > x);
+            if (at > x) {
+                put (pane_separator, at - 1, 1, width, height);
+            }
             put (pane, at, size, width, height);
         }
     }
