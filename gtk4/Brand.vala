@@ -99,6 +99,7 @@ namespace Marble {
         public string css (bool dark_style) {
             var bg = primary (dark_style);
             var fg = text_on (bg);
+            var menu = dark_style ? "#fafafa" : "#333333";
             // The bar gets its background outright as well, so a theme that ignores @color_primary still shows the brand
             // colour. Window controls are plain icons on it (no circles), spaced so they never overlap.
             return ("@define-color color_primary %s;\n" +
@@ -114,9 +115,11 @@ namespace Marble {
                     "window.oculus-brand.glass.glass-light-text headerbar .title, window.oculus-brand.glass.glass-light-text headerbar windowcontrols button { color: #ffffff; }\n" +
                     "window.oculus-brand.glass.glass-dark-text headerbar { color: #1a1a1a; }\n" +
                     "window.oculus-brand.glass.glass-dark-text headerbar .title, window.oculus-brand.glass.glass-dark-text headerbar windowcontrols button { color: #1a1a1a; }\n" +
+                    /* A menu's headings are titles under a header bar too, but stay the menu's colour, not the bar's. */
+                    "window.oculus-brand.glass.glass-light-text headerbar popover .title, window.oculus-brand.glass.glass-dark-text headerbar popover .title { color: %s; }\n" +
                     "/* Popovers hang off header buttons but are not on the brand colour. The colour is literal: a theme\n" +
                     "   colour name that does not resolve would leave the header's own colour, white on white. */\n" +
-                    "window.oculus-brand headerbar popover, window.oculus-brand headerbar popover .title, window.oculus-brand.glass headerbar popover, window.oculus-brand.glass headerbar popover .title { color: %s; text-shadow: none; -gtk-icon-shadow: none; }\n").printf (bg, bg, fg, bg, fg, fg, dark_style ? "#fafafa" : "#333333");
+                    "window.oculus-brand headerbar popover, window.oculus-brand headerbar popover .title, window.oculus-brand.glass headerbar popover, window.oculus-brand.glass headerbar popover .title { color: %s; text-shadow: none; -gtk-icon-shadow: none; }\n").printf (bg, bg, fg, bg, fg, fg, menu, menu);
         }
     }
 }
