@@ -12,6 +12,7 @@ namespace Marble {
  */
 public class NavigationBar : Gtk.Widget {
     public const int HEIGHT = 27;
+    public const int FLAT_HEIGHT = 31;
     public const int MINIMUM_WIDTH = 254;
     /** Up to here the bar is as wide as the room it has */
     public const int TIGHTENING_WIDTH = 560;
@@ -31,7 +32,14 @@ public class NavigationBar : Gtk.Widget {
     private const int TROUGH_Y = 6;
     private const int TROUGH_HEIGHT = 9;
     private const int POPOVER_GAP = 7;
+    private const int FLAT_POPOVER_GAP = 6;
+    private const int LINE_HEIGHT = 2;
 
+    /**
+     * Return was pressed in the field, with these modifiers, and editing has not ended yet. A handler that returns
+     * true has dealt with it: {@link accepted} is not emitted and editing goes on
+     */
+    public signal bool return_pressed (Gdk.ModifierType modifiers);
     /** The left button was clicked, and it has no {@link left_popover} */
     public signal void left_activated ();
     public signal void refresh ();
@@ -57,6 +65,15 @@ public class NavigationBar : Gtk.Widget {
      * instead of being centred and no wider than {@link MAXIMUM_WIDTH}. The gaps beside it are the header's
      */
     public bool fill_header { get; set; default = false; }
+    /**
+     * The look of a browser's address bar: evenly coloured parts without the path bar's shading, 31 pixels tall, and
+     * its suggestions popover framed to match
+     */
+    public bool flat { get; set; default = false; }
+    /** Shows {@link progress} as a thin line along the bottom of the bar instead of a trough over its top */
+    public bool progress_line { get; set; default = false; }
+    /** A click on the header bar the bar is in, outside the field, leaves editing on */
+    public bool keep_editing_on_header_click { get; set; default = false; }
     public string placeholder { get; set; default = ""; }
     public string search_placeholder { get; set; default = ""; }
     public bool editing { get; private set; default = false; }
@@ -90,6 +107,49 @@ public class NavigationBar : Gtk.Widget {
             }
         }
     }
+
+    private Gtk.Widget? _left_widget = null;
+    /**
+     * The application's own widget in the left button's place, shown and hidden as that button is; a button or menu
+     * button takes its look. The left icon, tooltip, popover and {@link left_activated} belong to the bar's own button
+     */
+    public Gtk.Widget? left_widget {
+        get { return _left_widget; }
+        set {
+            var old = _left_widget;
+            if (old != null) {
+                old.remove_css_class ("nav-part");
+                old.remove_css_class ("nav-start");
+                bar.remove (old);
+            }
+            _left_widget = value;
+            if (value != null) {
+                value.add_css_class ("nav-part");
+                value.add_css_class ("nav-start");
+                bar.prepend (value);
+            }
+            update ();
+        }
+    }
+
+    /**
+     * The right button, to tie to an action or to watch for other clicks. While it has an action name the action
+     * decides its sensitivity, and {@link refresh} and {@link stop} are not emitted
+     */
+    public Gtk.Button action_button {
+        get { return right_button; }
+    }
+
+    /**
+     * The text field being edited: a {@link Gtk.Editable} whose insertions and deletions can be watched, with input
+     * hints, an extra menu, the selection, the caret and the keyboard focus
+     */
+    public Gtk.Text text_field {
+        get { return entry_text; }
+    }
+
+    /** Whether an input method is composing text in the field */
+    public bool composing { get; private set; default = false; }
 
     private Gtk.Widget? _content = null;
     /** What the field shows at rest: crumbs, or a centred address. Without one, the placeholder */
@@ -133,8 +193,7 @@ public class NavigationBar : Gtk.Widget {
         get { return _progress; }
         set {
             _progress = value.clamp (0, 1);
-            osd.visible = trough.visible = fill.visible = _progress > 0;
-            queue_allocate ();
+            show_progress ();
         }
     }
 
@@ -171,6 +230,10 @@ public class NavigationBar : Gtk.Widget {
     private Gtk.Label ghost;
     private Gtk.Text entry_text;
     private string start_text = "";
+    /** What the last edit left, and where its caret and selection were */
+    private string? left_text = null;
+    private int left_bound = 0;
+    private int left_caret = 0;
     private bool quiet = false;
     private bool modified = false;
     private int bar_x = 0;
@@ -218,12 +281,23 @@ public class NavigationBar : Gtk.Widget {
             border-top: 1px solid #c8c8c8; border-bottom: 1px solid #c8c8c8;
             box-shadow: inset 0 1px #fcfcfc, 0 1px rgba(0, 0, 0, 0.14);
         }
-        navigationbar button.nav-part {
+        /* A menu button as the left part: it is the frame, and the button in it is bare */
+        navigationbar menubutton.nav-part > button {
+            margin: 0; padding: 0; min-width: 24px; min-height: 0; border: none; background: none; box-shadow: none;
+            color: inherit;
+        }
+        navigationbar button.nav-part, navigationbar menubutton.nav-part {
             min-width: 24px; min-height: 25px; -gtk-icon-size: 16px;
             border-left: 1px solid #c8c8c8; border-right: 1px solid #c8c8c8;
         }
         navigationbar .nav-field { color: #969696; }
         navigationbar .nav-field breadcrumbs { color: #333333; }
+        /* A button as the resting content is plain text that the keyboard can reach */
+        navigationbar .nav-field button {
+            margin: 0; padding: 0; min-width: 0; min-height: 0; border: none; border-radius: 3px; background: none;
+            box-shadow: none; transition: none; text-shadow: none; font-weight: normal; color: #333333;
+            outline-offset: -3px; transform: none;
+        }
         navigationbar .nav-start:dir(ltr), navigationbar .nav-end:dir(rtl) { border-radius: 3px 0 0 3px; }
         navigationbar .nav-end:dir(ltr), navigationbar .nav-start:dir(rtl) { border-radius: 0 3px 3px 0; }
         navigationbar button.nav-part:disabled { color: #c9c9c9; }
@@ -280,7 +354,7 @@ public class NavigationBar : Gtk.Widget {
             box-shadow: inset 0 1px #fcfcfc, 0 1px rgba(0, 0, 0, 0.072);
         }
         navigationbar:backdrop .nav-field, navigationbar:backdrop .nav-field .nav-dim,
-        navigationbar:backdrop .nav-field breadcrumbs,
+        navigationbar:backdrop .nav-field breadcrumbs, navigationbar:backdrop .nav-field button,
         navigationbar:backdrop entry.nav-entry > text > placeholder { color: #c9c9c9; }
         navigationbar:backdrop button.nav-part:disabled { color: #e1e1e1; }
 
@@ -292,7 +366,8 @@ public class NavigationBar : Gtk.Widget {
         }
         navigationbar.night button.nav-part { -gtk-icon-shadow: 0 1px rgba(0, 0, 0, 0.6); }
         navigationbar.night .nav-field { color: #a2a2a2; }
-        navigationbar.night .nav-field breadcrumbs, navigationbar.night .nav-completion { color: #ffffff; }
+        navigationbar.night .nav-field breadcrumbs, navigationbar.night .nav-completion,
+        navigationbar.night .nav-field button { color: #ffffff; }
         navigationbar.night .nav-dim { color: #a2a2a2; }
         navigationbar.night button.nav-part:disabled { color: #666666; }
         navigationbar.night button.nav-part:active {
@@ -325,7 +400,7 @@ public class NavigationBar : Gtk.Widget {
             box-shadow: inset 0 1px #454545, 0 1px rgba(0, 0, 0, 0.08);
         }
         navigationbar.night:backdrop .nav-field, navigationbar.night:backdrop .nav-field .nav-dim,
-        navigationbar.night:backdrop .nav-field breadcrumbs,
+        navigationbar.night:backdrop .nav-field breadcrumbs, navigationbar.night:backdrop .nav-field button,
         navigationbar.night:backdrop entry.nav-entry > text > placeholder { color: #6c6c6c; }
         navigationbar.night:backdrop button.nav-part:disabled { color: #4d4d4d; }
         /* An entry in an unfocused window keeps its shape and loses the glow */
@@ -337,19 +412,108 @@ public class NavigationBar : Gtk.Widget {
             padding: 6px 0; border: 1px solid rgba(0, 0, 0, 0.2); border-radius: 4px; background: #fafafa;
             color: #333333; box-shadow: inset 0 -1px #fbfbfb, 0 3px 6px rgba(0, 0, 0, 0.3);
         }
-        navigationbar popover.nav-popover list { background: none; color: inherit; }
-        navigationbar popover.nav-popover list > row {
+        navigationbar popover.nav-popover list, navigationbar popover.nav-popover listview,
+        navigationbar popover.nav-popover gridview { background: none; color: inherit; }
+        navigationbar popover.nav-popover list > row, navigationbar popover.nav-popover listview > row,
+        navigationbar popover.nav-popover gridview > child {
             margin: 0; padding: 0; border: none; border-radius: 0; background: none; color: inherit;
             box-shadow: none; outline: none; transition: none;
         }
-        navigationbar popover.nav-popover list > row:hover { background: #f2f2f2; }
-        navigationbar popover.nav-popover list > row:selected { background: #e6e6e6; color: inherit; }
+        navigationbar popover.nav-popover list > row:hover, navigationbar popover.nav-popover listview > row:hover,
+        navigationbar popover.nav-popover gridview > child:hover { background: #f2f2f2; }
+        navigationbar popover.nav-popover list > row:selected, navigationbar popover.nav-popover listview > row:selected,
+        navigationbar popover.nav-popover gridview > child:selected { background: #e6e6e6; color: inherit; }
         navigationbar.night popover.nav-popover > contents {
             border-color: #202020; background: #333333; color: #ffffff;
             box-shadow: inset 0 -1px #3b3b3b, 0 3px 6px rgba(0, 0, 0, 0.3);
         }
-        navigationbar.night popover.nav-popover list > row:hover { background: #3b3b3b; }
-        navigationbar.night popover.nav-popover list > row:selected { background: #474747; }
+        navigationbar.night popover.nav-popover list > row:hover,
+        navigationbar.night popover.nav-popover listview > row:hover,
+        navigationbar.night popover.nav-popover gridview > child:hover { background: #3b3b3b; }
+        navigationbar.night popover.nav-popover list > row:selected,
+        navigationbar.night popover.nav-popover listview > row:selected,
+        navigationbar.night popover.nav-popover gridview > child:selected { background: #474747; }
+
+        /* The thin progress line, and the faint track under it */
+        navigationbar .nav-track { background: rgba(255, 255, 255, 0.03); }
+        navigationbar .nav-line {
+            --line: color-mix(in srgb, var(--nav-accent) 75%, white);
+            background: linear-gradient(to right, var(--line), color-mix(in srgb, var(--line) 75%, white) 33%,
+                                        var(--line) 66%);
+        }
+        navigationbar.night .nav-line { --line: var(--nav-accent); }
+
+        /* The browser's flat look */
+        navigationbar.nav-flat .nav-part {
+            background: #fafafa; background-clip: padding-box;
+            box-shadow: inset 0 1px #fbfbfb, inset 0 -1px #fbfbfb, 0 1px rgba(0, 0, 0, 0.14);
+        }
+        navigationbar.nav-flat button.nav-part:active, navigationbar.nav-flat menubutton.nav-part > button:checked {
+            background: #fafafa; background-clip: padding-box; border-color: #c8c8c8;
+            box-shadow: inset 0 1px #e3e3e3, inset 0 -1px #eeeeee, 0 1px rgba(0, 0, 0, 0.012);
+        }
+        navigationbar.nav-flat .nav-field.editing {
+            background: #ffffff; background-clip: padding-box; border: 1px solid var(--nav-ring);
+            box-shadow: inset 0 1px #e8e8e8, inset 0 -1px #f3f3f3, 0 1px rgba(255, 255, 255, 0.3),
+                        0 0 0 2px color-mix(in srgb, var(--nav-ring) 30%, transparent);
+        }
+        navigationbar.nav-flat entry.nav-entry { padding-left: 4px; }
+        navigationbar.nav-flat:backdrop .nav-part {
+            background: #fafafa; background-clip: padding-box; border-color: #e1e1e1;
+            box-shadow: inset 0 1px #fbfbfb, inset 0 -1px #fbfbfb, 0 1px rgba(0, 0, 0, 0.072);
+        }
+        navigationbar.nav-flat:backdrop .nav-field, navigationbar.nav-flat:backdrop .nav-field .nav-dim,
+        navigationbar.nav-flat:backdrop .nav-field breadcrumbs, navigationbar.nav-flat:backdrop .nav-field button {
+            color: #979797;
+        }
+        /* Unfocused, the field being edited keeps its look and loses the glow; the selection turns grey */
+        navigationbar.nav-flat:backdrop .nav-field.editing {
+            background: #ffffff; background-clip: padding-box; border: 1px solid #c8c8c8; color: #333333;
+            box-shadow: inset 0 1px #e8e8e8, inset 0 -1px #f3f3f3;
+        }
+        navigationbar.nav-flat:backdrop entry.nav-entry > text > selection {
+            background-color: #ebebeb; color: #333333;
+        }
+        navigationbar.nav-flat popover.nav-popover > contents {
+            box-shadow: inset 0 -1px #fbfbfb, 0 3px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        navigationbar.nav-flat.night .nav-part {
+            background: #333333; background-clip: padding-box; border-color: #242424;
+            box-shadow: inset 0 1px #3f3f3f, inset 0 -1px #3b3b3b, 0 1px rgba(0, 0, 0, 0.14);
+        }
+        navigationbar.nav-flat.night button.nav-part:active,
+        navigationbar.nav-flat.night menubutton.nav-part > button:checked {
+            background: #333333; background-clip: padding-box; border-color: #242424;
+            box-shadow: inset 0 1px #2e2e2e, inset 0 -1px #313131, 0 1px rgba(255, 255, 255, 0.05);
+        }
+        navigationbar.nav-flat.night .nav-field.editing {
+            background: #3a3a3a; background-clip: padding-box; border: 1px solid #242424;
+            box-shadow: inset 0 1px #343434, inset 0 -1px #373737, 0 1px rgba(255, 255, 255, 0.07),
+                        0 0 0 2px color-mix(in srgb, var(--nav-ring) 27%, transparent);
+        }
+        navigationbar.nav-flat.night entry.nav-entry > text > selection {
+            background-color: color-mix(in srgb, var(--nav-accent) 35%, transparent);
+        }
+        navigationbar.nav-flat.night:backdrop .nav-part {
+            background: #333333; background-clip: padding-box; border-color: #2b2b2b;
+            box-shadow: inset 0 1px #393939, inset 0 -1px #373737, 0 1px rgba(0, 0, 0, 0.08);
+        }
+        navigationbar.nav-flat.night:backdrop .nav-field, navigationbar.nav-flat.night:backdrop .nav-field .nav-dim,
+        navigationbar.nav-flat.night:backdrop .nav-field breadcrumbs,
+        navigationbar.nav-flat.night:backdrop .nav-field button { color: #999999; }
+        navigationbar.nav-flat.night:backdrop .nav-field.editing {
+            background: #3a3a3a; background-clip: padding-box; border: 1px solid #242424; color: #ffffff;
+            box-shadow: inset 0 1px #343434, inset 0 -1px #373737;
+        }
+        navigationbar.nav-flat.night:backdrop entry.nav-entry > text > selection {
+            background-color: #4d4d4d; color: #ffffff;
+        }
+        navigationbar.nav-flat.night popover.nav-popover > contents {
+            border-color: rgba(0, 0, 0, 0.75);
+            box-shadow: inset 0 1px #3f3f3f, inset 0 -1px #3b3b3b, inset 1px 0 #353535, inset -1px 0 #353535,
+                        0 3px 4px rgba(0, 0, 0, 0.45);
+        }
 
         headerbar.navigation-header, headerbar.navigation-header > windowhandle > box {
             min-height: 40px; padding-top: 0; padding-bottom: 0;
@@ -381,6 +545,7 @@ public class NavigationBar : Gtk.Widget {
         entry.icon_press.connect (on_icon_press);
         entry.notify["cursor-position"].connect (on_caret);
         entry.notify["selection-bound"].connect (on_caret);
+        entry_text.preedit_changed.connect (on_preedit);
         var keys = new Gtk.EventControllerKey () { propagation_phase = Gtk.PropagationPhase.CAPTURE };
         keys.key_pressed.connect (on_key);
         entry.add_controller (keys);
@@ -394,6 +559,7 @@ public class NavigationBar : Gtk.Widget {
         right_button.add_css_class ("nav-part");
         right_button.add_css_class ("nav-end");
         right_button.clicked.connect (on_right);
+        right_button.notify["action-name"].connect (update);
 
         bar.append (left_button);
         bar.append (field);
@@ -424,11 +590,41 @@ public class NavigationBar : Gtk.Widget {
         notify["root"].connect (on_root_changed);
         notify["keep-buttons-while-editing"].connect (update);
         notify["fill-header"].connect (on_fill_header);
+        notify["flat"].connect (on_flat);
+        notify["progress-line"].connect (show_progress);
         update ();
     }
 
     private void on_fill_header () {
+        centre_in_header ();
         queue_resize ();
+    }
+
+    private void on_flat () {
+        if (flat) {
+            add_css_class ("nav-flat");
+        } else {
+            remove_css_class ("nav-flat");
+        }
+        suggestions.set_offset (0, flat ? FLAT_POPOVER_GAP : POPOVER_GAP);
+        queue_resize ();
+    }
+
+    private void on_preedit (string preedit) {
+        composing = preedit != "";
+    }
+
+    private Gtk.Widget left_part () {
+        return left_widget ?? (Gtk.Widget) left_button;
+    }
+
+    private void show_progress () {
+        bool on = progress > 0;
+        osd.visible = on && !progress_line;
+        trough.visible = fill.visible = on;
+        trough.css_classes = { progress_line ? "nav-track" : "nav-trough" };
+        fill.css_classes = { progress_line ? "nav-line" : "nav-fill" };
+        queue_allocate ();
     }
 
     private Gtk.Box overlay (string style) {
@@ -474,6 +670,16 @@ public class NavigationBar : Gtk.Widget {
         var header = get_ancestor (typeof (Gtk.HeaderBar));
         if (header != null) {
             header.add_css_class ("navigation-header");
+        }
+        centre_in_header ();
+    }
+
+    // Adwaita's header bar gives a title widget that asks for much all the room, centred or not: told to centre
+    // strictly, it gives the room about its centre
+    private void centre_in_header () {
+        var header = get_ancestor (typeof (Adw.HeaderBar)) as Adw.HeaderBar;
+        if (header != null) {
+            header.centering_policy = fill_header ? Adw.CenteringPolicy.LOOSE : Adw.CenteringPolicy.STRICT;
         }
     }
 
@@ -551,6 +757,11 @@ public class NavigationBar : Gtk.Widget {
         }
         var held = get_root () != null && is_inside (get_root ().get_focus ());
         unwatch ();
+        if (!searching) {
+            left_text = entry.text;
+            left_caret = entry_text.cursor_position;
+            left_bound = entry_text.selection_bound;
+        }
         editing = false;
         searching = false;
         completion = null;
@@ -590,6 +801,23 @@ public class NavigationBar : Gtk.Widget {
         suggestions.popdown ();
     }
 
+    /**
+     * Starts editing with the text, caret and selection the last edit left, or as {@link start_editing} when there
+     * was none
+     */
+    public void resume_editing () {
+        if (editing) {
+            return;
+        }
+        if (left_text == null) {
+            start_editing ();
+            return;
+        }
+        int bound = left_bound, caret = left_caret;
+        begin (false, left_text, false);
+        entry_text.select_region (bound, caret);
+    }
+
     private void begin (bool search, string initial, bool select) {
         if (!editing && get_root () != null) {
             previous_focus.set (get_root ().get_focus ());
@@ -613,11 +841,16 @@ public class NavigationBar : Gtk.Widget {
 
     private void update () {
         bool whole = editing && !keep_buttons_while_editing;
-        left_button.visible = !whole;
+        left_button.visible = !whole && left_widget == null;
+        if (left_widget != null) {
+            left_widget.visible = !whole;
+        }
         right_button.visible = !whole;
         right_button.icon_name = editing ? "go-jump-symbolic" : loading ? "process-stop-symbolic" : "view-refresh-symbolic";
         right_button.tooltip_text = editing ? _("Go") : loading ? _("Stop") : _("Reload");
-        right_button.sensitive = editing || loading || can_refresh;
+        if (right_button.action_name == null) {
+            right_button.sensitive = editing || loading || can_refresh;
+        }
         holder.visible = !editing;
         entry.visible = editing;
         empty.label = placeholder;
@@ -684,6 +917,12 @@ public class NavigationBar : Gtk.Widget {
     }
 
     internal void click_elsewhere (Gtk.Widget? target) {
+        if (keep_editing_on_header_click && target != null) {
+            var header = get_ancestor (typeof (Gtk.HeaderBar)) ?? get_ancestor (typeof (Adw.HeaderBar));
+            if (header != null && (target == header || target.is_ancestor (header))) {
+                return;
+            }
+        }
         if (target != null && !is_inside (target)) {
             stop_editing ();
         }
@@ -700,6 +939,8 @@ public class NavigationBar : Gtk.Widget {
     private void on_right () {
         if (editing) {
             on_activate ();
+        } else if (right_button.action_name != null) {
+            return;
         } else if (loading) {
             stop ();
         } else {
@@ -755,7 +996,15 @@ public class NavigationBar : Gtk.Widget {
     }
 
     internal bool on_key (uint keyval, uint keycode, Gdk.ModifierType state) {
+        // While an input method composes, the keys are its own
+        if (composing) {
+            return false;
+        }
         switch (keyval) {
+            case Gdk.Key.Return:
+            case Gdk.Key.KP_Enter:
+            case Gdk.Key.ISO_Enter:
+                return return_pressed (state);
             case Gdk.Key.Escape:
                 escape ();
                 return true;
@@ -817,7 +1066,7 @@ public class NavigationBar : Gtk.Widget {
             minimum = int.max (MINIMUM_WIDTH, child_minimum);
             natural = fill_header ? ALL_ROOM : FULL_ROOM;
         } else {
-            minimum = natural = int.max (HEIGHT, child_minimum);
+            minimum = natural = int.max (flat ? FLAT_HEIGHT : HEIGHT, child_minimum);
         }
     }
 
@@ -831,13 +1080,20 @@ public class NavigationBar : Gtk.Widget {
                 content.measure (Gtk.Orientation.HORIZONTAL, -1, null, out natural, null, null);
             }
             int button;
-            left_button.measure (Gtk.Orientation.HORIZONTAL, -1, null, out button, null, null);
+            left_part ().measure (Gtk.Orientation.HORIZONTAL, -1, null, out button, null, null);
             needed = int.max (FIELD_WIDTH, natural + 2 * button);
         }
         arrange (width, out bar_x, out bar_width);
         bar_width = int.max (minimum, bar_width);
         bar.allocate_size ({ bar_x, 0, bar_width, height }, -1);
 
+        if (progress_line && fill.visible) {
+            int filled = (int) Math.round (bar_width * progress);
+            int top = height - LINE_HEIGHT;
+            trough.allocate_size ({ bar_x, top, bar_width, LINE_HEIGHT }, -1);
+            fill.allocate_size ({ get_direction () == Gtk.TextDirection.RTL ? bar_x + bar_width - filled : bar_x, top,
+                                  filled, LINE_HEIGHT }, -1);
+        }
         if (osd.visible) {
             osd.allocate_size ({ bar_x + OSD_INSET, 0, bar_width - 2 * OSD_INSET, OSD_HEIGHT }, -1);
             int room = bar_width - 4 * OSD_INSET;

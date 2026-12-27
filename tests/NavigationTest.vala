@@ -674,6 +674,213 @@ private void test_bar_go_and_header (Fixture* unused) {
     window.destroy ();
 }
 
+private void test_bar_flat (Fixture* unused) {
+    var manager = Adw.StyleManager.get_default ();
+    var f = new Fixture ();
+    manager.color_scheme = Adw.ColorScheme.FORCE_LIGHT;
+    f.bar.flat = true;
+    spin ();
+    assert_cmpint (f.bar.get_height (), CompareOperator.EQ, 31);
+    // One colour from top to bottom, but for the lines inside the borders
+    assert_colour (pixel (f, 100, 0), 200, 200, 200);
+    assert_colour (pixel (f, 100, 1), 251, 251, 251);
+    for (int y = 2; y < 29; y += 13) {
+        assert_colour (pixel (f, 100, y), 250, 250, 250);
+    }
+    manager.color_scheme = Adw.ColorScheme.FORCE_DARK;
+    spin ();
+    assert_colour (pixel (f, 100, 0), 36, 36, 36);
+    assert_colour (pixel (f, 100, 1), 63, 63, 63);
+    for (int y = 2; y < 29; y += 13) {
+        assert_colour (pixel (f, 100, y), 51, 51, 51);
+    }
+    assert_colour (pixel (f, 100, 29), 59, 59, 59);
+    f.bar.flat = false;
+    spin ();
+    assert_false (f.bar.has_css_class ("nav-flat"));
+    assert_cmpint (f.bar.get_height (), CompareOperator.EQ, 27);
+    manager.color_scheme = Adw.ColorScheme.FORCE_LIGHT;
+    f.window.destroy ();
+}
+
+private void test_bar_left_widget (Fixture* unused) {
+    var f = new Fixture ();
+    var mine = new Gtk.Button.from_icon_name ("open-menu-symbolic");
+    var own = f.left ();
+    f.bar.left_widget = mine;
+    spin ();
+    assert_true (mine.has_css_class ("nav-part"));
+    assert_cmpint ((int) bounds (mine, f.bar).origin.x, CompareOperator.EQ, 0);
+    assert_false (own.visible);
+    f.bar.start_editing ();
+    assert_false (mine.visible);
+    f.bar.stop_editing ();
+    assert_true (mine.visible);
+    var menu = new Gtk.MenuButton () { popover = new Gtk.Popover () };
+    f.bar.left_widget = menu;
+    spin ();
+    assert_null (mine.get_parent ());
+    assert_false (mine.has_css_class ("nav-part"));
+    assert_cmpint ((int) bounds (menu, f.bar).size.width, CompareOperator.EQ, 26);
+    f.bar.left_widget = null;
+    assert_true (own.visible);
+    f.window.destroy ();
+}
+
+private void on_test_action () {
+}
+
+private void test_bar_action_button (Fixture* unused) {
+    var f = new Fixture ();
+    var group = new SimpleActionGroup ();
+    var action = new SimpleAction ("reload", null);
+    action.activate.connect (on_test_action);
+    group.add_action (action);
+    f.window.insert_action_group ("test", group);
+    action.set_enabled (false);
+    f.bar.action_button.action_name = "test.reload";
+    f.bar.can_refresh = true;
+    f.bar.loading = true;
+    spin ();
+    assert_false (f.bar.action_button.sensitive);
+    action.set_enabled (true);
+    f.bar.loading = false;
+    f.bar.can_refresh = false;
+    assert_true (f.bar.action_button.sensitive);
+    f.take ();
+    f.bar.action_button.clicked ();
+    assert_cmpstr (f.take (), CompareOperator.EQ, "");
+    f.window.destroy ();
+}
+
+private bool on_return (Marble.NavigationBar bar, Gdk.ModifierType modifiers) {
+    return Gdk.ModifierType.CONTROL_MASK in modifiers;
+}
+
+private void test_bar_field (Fixture* unused) {
+    var f = new Fixture ();
+    f.bar.return_pressed.connect (on_return);
+    f.bar.start_editing ("abcdef", false);
+    spin ();
+    var text = f.bar.text_field;
+    assert_true (f.window.get_focus () == text);
+    text.input_hints = Gtk.InputHints.NO_SPELLCHECK;
+    text.extra_menu = new Menu ();
+    text.insert_text ("g", 1, ref (new int[] { 6 })[0]);
+    assert_cmpstr (f.bar.text, CompareOperator.EQ, "abcdefg");
+    text.delete_text (6, 7);
+    assert_cmpstr (f.bar.text, CompareOperator.EQ, "abcdef");
+
+    // While an input method composes the keys are left to it
+    text.preedit_changed ("x");
+    assert_true (f.bar.composing);
+    assert_false (f.bar.on_key (Gdk.Key.Escape, 0, 0));
+    assert_true (f.bar.editing);
+    text.preedit_changed ("");
+    assert_false (f.bar.composing);
+
+    assert_true (f.bar.on_key (Gdk.Key.Return, 0, Gdk.ModifierType.CONTROL_MASK));
+    assert_true (f.bar.editing);
+    assert_false (f.bar.on_key (Gdk.Key.Return, 0, 0));
+
+    text.select_region (1, 3);
+    int caret = text.cursor_position;
+    f.bar.stop_editing ();
+    f.bar.resume_editing ();
+    assert_cmpstr (f.bar.text, CompareOperator.EQ, "abcdef");
+    int start, end;
+    assert_true (text.get_selection_bounds (out start, out end));
+    assert_cmpint (start, CompareOperator.EQ, 1);
+    assert_cmpint (end, CompareOperator.EQ, 3);
+    assert_cmpint (text.cursor_position, CompareOperator.EQ, caret);
+    // Already editing: nothing changes
+    f.bar.text = "xy";
+    f.bar.resume_editing ();
+    assert_cmpstr (f.bar.text, CompareOperator.EQ, "xy");
+    f.window.destroy ();
+
+    var fresh = new Fixture ();
+    fresh.bar.resume_editing ();
+    assert_cmpstr (fresh.bar.text, CompareOperator.EQ, "/home/user");
+    fresh.window.destroy ();
+}
+
+private void test_bar_line (Fixture* unused) {
+    var f = new Fixture ();
+    var trough = child (f.bar, 3);
+    var fill = child (f.bar, 4);
+    f.bar.progress_line = true;
+    f.bar.progress = 0.5;
+    spin ();
+    assert_false (child (f.bar, 2).visible);
+    var rect = bounds (fill, f.bar);
+    assert_cmpint ((int) rect.origin.y, CompareOperator.EQ, f.bar.get_height () - 2);
+    assert_cmpint ((int) rect.size.height, CompareOperator.EQ, 2);
+    assert_cmpint ((int) rect.size.width, CompareOperator.EQ, f.bar.get_width () / 2);
+    assert_cmpint ((int) bounds (trough, f.bar).size.width, CompareOperator.EQ, f.bar.get_width ());
+    f.bar.set_direction (Gtk.TextDirection.RTL);
+    spin ();
+    rect = bounds (fill, f.bar);
+    assert_cmpint ((int) (rect.origin.x + rect.size.width), CompareOperator.EQ, f.bar.get_width ());
+    f.bar.progress_line = false;
+    spin ();
+    assert_true (child (f.bar, 2).visible);
+    assert_true (fill.has_css_class ("nav-fill"));
+    f.window.destroy ();
+}
+
+private void test_bar_content_button (Fixture* unused) {
+    var f = new Fixture ();
+    var manager = Adw.StyleManager.get_default ();
+    manager.color_scheme = Adw.ColorScheme.FORCE_LIGHT;
+    var button = new Gtk.Button.with_label ("address");
+    f.bar.content = button;
+    spin ();
+    assert_true (button.grab_focus ());
+    assert_colour (button.get_color (), 51, 51, 51);
+    manager.color_scheme = Adw.ColorScheme.FORCE_DARK;
+    spin ();
+    assert_colour (button.get_color (), 255, 255, 255);
+    manager.color_scheme = Adw.ColorScheme.FORCE_LIGHT;
+    f.window.destroy ();
+}
+
+private void test_bar_adwaita_header (Fixture* unused) {
+    var bar = new Marble.NavigationBar ();
+    var header = new Adw.HeaderBar () { title_widget = bar };
+    var start = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { width_request = 250 };
+    var blank = new Gtk.Label ("page");
+    header.pack_start (start);
+    var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+    box.append (header);
+    box.append (blank);
+    var window = new Gtk.Window () { child = box, decorated = false };
+    window.set_default_size (900, 200);
+    window.present ();
+    spin ();
+    assert_cmpint (header.centering_policy, CompareOperator.EQ, Adw.CenteringPolicy.STRICT);
+    var rect = bounds (bar, header);
+    var centre = rect.origin.x + rect.size.width / 2;
+    assert_cmpint ((int) Math.fabs (centre - header.get_width () / 2.0), CompareOperator.LE, 1);
+    assert_cmpfloat (rect.origin.x, CompareOperator.GE, 250);
+
+    bar.start_editing ();
+    spin ();
+    bar.click_elsewhere (start);
+    assert_false (bar.editing);
+    bar.keep_editing_on_header_click = true;
+    bar.start_editing ();
+    bar.click_elsewhere (start);
+    bar.click_elsewhere (header);
+    assert_true (bar.editing);
+    bar.click_elsewhere (blank);
+    assert_false (bar.editing);
+
+    bar.fill_header = true;
+    assert_cmpint (header.centering_policy, CompareOperator.EQ, Adw.CenteringPolicy.LOOSE);
+    window.destroy ();
+}
+
 private void drop_fixture (out WeakRef bar, out WeakRef crumbs) {
     var f = new Fixture ();
     f.bar.left_popover = new Gtk.Popover ();
@@ -718,6 +925,13 @@ public int main (string[] args) {
     add ("crumbs-input", (TestFixtureFunc) test_crumb_input);
     add ("crumbs-animation", (TestFixtureFunc) test_crumb_animation);
     add ("bar-widths", (TestFixtureFunc) test_widths);
+    add ("bar-flat", (TestFixtureFunc) test_bar_flat);
+    add ("bar-left-widget", (TestFixtureFunc) test_bar_left_widget);
+    add ("bar-action-button", (TestFixtureFunc) test_bar_action_button);
+    add ("bar-field", (TestFixtureFunc) test_bar_field);
+    add ("bar-line", (TestFixtureFunc) test_bar_line);
+    add ("bar-content-button", (TestFixtureFunc) test_bar_content_button);
+    add ("bar-adwaita-header", (TestFixtureFunc) test_bar_adwaita_header);
     add ("header-widths", (TestFixtureFunc) test_header_widths);
     add ("header-bar", (TestFixtureFunc) test_header_bar);
     add ("fill-header", (TestFixtureFunc) test_fill_header);

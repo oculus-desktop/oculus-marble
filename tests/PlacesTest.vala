@@ -489,6 +489,43 @@ private void test_header_split () {
     settings.gtk_decoration_layout = "close:maximize";
 }
 
+private void test_tab_bar_lined () {
+    var view = new Adw.TabView ();
+    var bar = new Adw.TabBar ();
+    var manager = Adw.StyleManager.get_default ();
+    manager.color_scheme = Adw.ColorScheme.FORCE_DARK;
+    Marble.style_tab_bar (bar, Marble.TabStyle.LINED);
+    assert_true (bar.has_css_class ("marble-lined"));
+    bar.view = view;
+    var pinned = view.append_pinned (new Gtk.Label ("pinned"));
+    pinned.icon = new ThemedIcon ("text-html-symbolic");
+    view.append (new Gtk.Label ("one"));
+    view.append (new Gtk.Label ("two"));
+    view.selected_page = view.append (new Gtk.Label ("three"));
+    var window = new Gtk.Window () { child = bar, default_width = 900, decorated = false };
+    window.present ();
+    var loop = new MainLoop ();
+    Timeout.add (300, () => {
+        loop.quit ();
+        return Source.REMOVE;
+    });
+    loop.run ();
+    assert_cmpint (bar.get_height (), CompareOperator.EQ, 36);
+    // The line under the header bar, and the one below it
+    var snapshot = new Gtk.Snapshot ();
+    new Gtk.WidgetPaintable (window).snapshot (snapshot, window.get_width (), window.get_height ());
+    var texture = window.get_renderer ().render_texture (snapshot.to_node (), null);
+    var downloader = new Gdk.TextureDownloader (texture);
+    downloader.set_format (Gdk.MemoryFormat.R8G8B8A8);
+    size_t stride;
+    var data = downloader.download_bytes (out stride).get_data ();
+    assert_cmpint (data[stride * 0 + 4 * 700], CompareOperator.EQ, 0x13);
+    assert_cmpint (data[stride * 1 + 4 * 700], CompareOperator.EQ, 0x24);
+    Marble.style_tab_bar (bar);
+    assert_false (bar.has_css_class ("marble-lined"));
+    window.destroy ();
+}
+
 private void test_tab_bar () {
     var view = new Adw.TabView ();
     var bar = new Adw.TabBar ();
@@ -552,5 +589,6 @@ public int main (string[] args) {
     Test.add_func ("/places/freed", test_source_list_is_freed);
     Test.add_func ("/header-split/follows-the-layout", test_header_split);
     Test.add_func ("/tab-bar/style", test_tab_bar);
+    Test.add_func ("/tab-bar-lined/style", test_tab_bar_lined);
     return Test.run ();
 }

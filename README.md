@@ -11,7 +11,7 @@ package per Granite major, and a toolkit-free part under all of them.
 | `gtk4/SourceList.vala` (`Marble.SourceList`): elementary's source list for app sidebars (Code, Mail) | `oculus-marble7`, `oculus-marble9` | built, tested |
 | `Marble.SourceList.places_style`, `drag_and_drop`, `add_footer_action`: a file manager's places sidebar (usage bars, eject, spinner, reorder, file drops as hooks for the app); off by default | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
 | `gtk4/HeaderSplit.vala` (`Marble.follow_window_controls`): a sidebar header and a content header each get their side of the window's buttons | `oculus-marble7`, `oculus-marble9` | built, tested |
-| `gtk4/TabBar.vala` (`Marble.style_tab_bar`): a file manager's tabs for `Adw.TabBar`; the app supplies New Tab and Closed Tabs as its start and end action widgets | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
+| `gtk4/TabBar.vala` (`Marble.style_tab_bar`): a file manager's tabs for `Adw.TabBar`, or with `TabStyle.LINED` a browser's (lines under the header and between tabs, narrow pinned tabs); the app supplies New Tab and Closed Tabs as its start and end action widgets | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
 | `gtk4/SettingsView.vala` (`Marble.SettingsView`): settings pages with tabs and search (Oculus Web) | `oculus-marble7`, `oculus-marble9` | built, tested |
 | `gtk4/FileGrid.vala`, `FileCell.vala`, `FileItem.vala`, `FileView.vala` (`Marble.FileGrid`): a file manager's icon view over an app's own model, no file-system code | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
 | `gtk4/FileList.vala`, `FileRows.vala` (`Marble.FileList`): the list view, with expandable folders and sortable columns | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
@@ -131,6 +131,13 @@ from; `start_editing`, `start_search`, `accepted`, `text_edited`), a refresh but
 `progress` line. It is drawn as the desktop theme draws linked buttons (27 px, in a 40 px header) under any stylesheet, light and dark, in the system's accent, and widens with the window up to 860. A `Gtk.ListBox` in the suggestions takes the matching row looks. A file manager sets `fill_header` to have the bar take all the room between the header's buttons. The app fills `suggestions.child` and calls
 `show_suggestions`, moves its selection on `suggestion_move`, and offers inline completion with `completion`. Ctrl+L edits
 the address; `keep_buttons_while_editing` and `select_all_on_click = false` give a file manager's behaviour.
+
+For a browser: `flat` gives its even colours, 31 px height and popover frame, and `progress_line` a thin line along the
+bottom. `left_widget` puts the app's own widget in the left button's place, `action_button` is the right button (an
+action name on it decides its sensitivity), and `text_field` is the `Gtk.Text` edited, with `composing` while an input
+method is at work. `return_pressed` comes before Return ends editing, `resume_editing` brings back the last text and
+caret, and `keep_editing_on_header_click` leaves editing on. A button as `content` reads as plain text; suggestions may
+be a list box, list view or grid view. In an `Adw.HeaderBar` the bar sets strict centring.
 
 `Marble.Breadcrumbs` shows `Marble.Crumb`s (`set_crumbs`), with `activated` (with the modifiers), `middle_clicked`,
 `context_menu_requested`, `drop_hover` and `dropped` by index, the drop signals with the same arguments and `ASK` as the
