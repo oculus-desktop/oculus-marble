@@ -12,7 +12,7 @@ namespace Marble {
  */
 public class NavigationBar : Gtk.Widget {
     public const int HEIGHT = 27;
-    public const int FLAT_HEIGHT = 31;
+    public const int FLAT_HEIGHT = 32;
     public const int MINIMUM_WIDTH = 254;
     /** Up to here the bar is as wide as the room it has */
     public const int TIGHTENING_WIDTH = 560;
@@ -66,8 +66,8 @@ public class NavigationBar : Gtk.Widget {
      */
     public bool fill_header { get; set; default = false; }
     /**
-     * The look of a browser's address bar: evenly coloured parts without the path bar's shading, 31 pixels tall, and
-     * its suggestions popover framed to match
+     * The look and size of a browser's address bar: evenly coloured parts without the path bar's shading, 32 pixels
+     * tall, all the room there is about the header's centre, and suggestions that stay when the field is cleared
      */
     public bool flat { get; set; default = false; }
     /** Shows {@link progress} as a thin line along the bottom of the bar instead of a trough over its top */
@@ -205,6 +205,7 @@ public class NavigationBar : Gtk.Widget {
             entry.text = value;
             entry.set_position (-1);
             quiet = false;
+            bring_back_clear_icon (value);
         }
     }
 
@@ -234,6 +235,7 @@ public class NavigationBar : Gtk.Widget {
     private string? left_text = null;
     private int left_bound = 0;
     private int left_caret = 0;
+    private bool left_modified = false;
     private bool quiet = false;
     private bool modified = false;
     private int bar_x = 0;
@@ -443,76 +445,160 @@ public class NavigationBar : Gtk.Widget {
         }
         navigationbar.night .nav-line { --line: var(--nav-accent); }
 
-        /* The browser's flat look */
+        /*
+         * The browser's flat look, which is the desktop theme's buttons and entry. Unfocused, the theme dims a button
+         * to half: the colours here are that, mixed in
+         */
         navigationbar.nav-flat .nav-part {
-            background: #fafafa; background-clip: padding-box;
-            box-shadow: inset 0 1px #fbfbfb, inset 0 -1px #fbfbfb, 0 1px rgba(0, 0, 0, 0.14);
+            background: #fafafa; background-clip: padding-box; border-color: #c8c8c8;
+            box-shadow: inset 0 -1px rgba(255, 255, 255, 0.2), inset 0 1px rgba(255, 255, 255, 0.3),
+                        0 1px 1px rgba(0, 0, 0, 0.07), 0 1px 2px rgba(0, 0, 0, 0.08);
         }
+        /*
+         * The line between the left part and the field is the field's, so that the left part is as narrow as the
+         * theme's: a menu or tooltip centred on it lands on the same pixel
+         */
+        navigationbar.nav-flat .nav-start:dir(ltr) { border-right-width: 0; }
+        navigationbar.nav-flat .nav-field:not(.editing):dir(ltr) { border-left-style: solid; border-left-width: 1px; }
+        navigationbar.nav-flat:not(.night) button.nav-part { -gtk-icon-shadow: 0 1px rgba(255, 255, 255, 0.6); }
+        navigationbar.nav-flat.night button.nav-part { -gtk-icon-shadow: 0 1px rgba(0, 0, 0, 0.675); }
+        navigationbar.nav-flat.night button.nav-part:active { color: #f2f2f2; }
+        navigationbar.nav-flat .nav-line {
+            --line: color-mix(in srgb, @accent_color 75%, white);
+            background: linear-gradient(to bottom, rgba(255, 255, 255, 0.2) 1px, transparent 1px),
+                        linear-gradient(to right, var(--line), color-mix(in srgb, var(--line) 75%, white) 33%,
+                                        var(--line) 66%);
+        }
+        navigationbar.nav-flat .nav-track {
+            background: linear-gradient(to bottom, rgba(255, 255, 255, 0.22) 1px, rgba(255, 255, 255, 0.055) 1px);
+        }
+        /* A theme dims buttons in an unfocused window a second time */
+        navigationbar.nav-flat:backdrop .nav-field button:backdrop {
+            color: #333333; filter: opacity(0.5); background-image: none;
+        }
+        navigationbar.nav-flat.night:backdrop .nav-field button:backdrop { color: #ffffff; }
         navigationbar.nav-flat button.nav-part:active, navigationbar.nav-flat menubutton.nav-part > button:checked {
             background: #fafafa; background-clip: padding-box; border-color: #c8c8c8;
-            box-shadow: inset 0 1px #e3e3e3, inset 0 -1px #eeeeee, 0 1px rgba(0, 0, 0, 0.012);
+            box-shadow: 0 1px rgba(0, 0, 0, 0.012), inset 0 1px 1px rgba(0, 0, 0, 0.05),
+                        inset 0 0 1px 1px rgba(0, 0, 0, 0.05);
         }
+        navigationbar.nav-flat button.nav-part:disabled {
+            box-shadow: inset 0 -1px rgba(255, 255, 255, 0.2), inset 0 1px rgba(255, 255, 255, 0.3),
+                        0 1px 1px rgba(0, 0, 0, 0.05);
+        }
+        navigationbar.nav-flat:not(.night) button.nav-part:hover { color: #363636; }
+        navigationbar.nav-flat:not(.night) button.nav-part:active { color: #303030; -gtk-icon-shadow: none; }
         navigationbar.nav-flat .nav-field.editing {
-            background: #ffffff; background-clip: padding-box; border: 1px solid var(--nav-ring);
-            box-shadow: inset 0 1px #e8e8e8, inset 0 -1px #f3f3f3, 0 1px rgba(255, 255, 255, 0.3),
-                        0 0 0 2px color-mix(in srgb, var(--nav-ring) 30%, transparent);
+            background: #ffffff; background-clip: padding-box; border: 1px solid @accent_color;
+            box-shadow: 0 0 0 2px alpha(@accent_color, 0.3), 0 1px rgba(255, 255, 255, 0.3),
+                        inset 0 1px 1px rgba(0, 0, 0, 0.05), inset 0 0 1px 1px rgba(0, 0, 0, 0.05);
         }
+        navigationbar.nav-flat .nav-field.whole.cleared { margin-bottom: 1px; }
         navigationbar.nav-flat entry.nav-entry { padding-left: 4px; }
+        navigationbar.nav-flat entry.nav-entry > text > placeholder { color: #666666; opacity: 0.75; }
+        navigationbar.nav-flat entry.nav-entry > image:hover { color: #333333; }
+        navigationbar.nav-flat.night entry.nav-entry > text > placeholder { color: #cecece; opacity: 0.75; }
+        navigationbar.nav-flat.night entry.nav-entry > image:hover { color: #ffffff; }
+        navigationbar.nav-flat entry.nav-entry > text > selection {
+            background-color: alpha(@accent_color, 0.25); color: shade(@accent_color, 0.5);
+        }
         navigationbar.nav-flat:backdrop .nav-part {
             background: #fafafa; background-clip: padding-box; border-color: #e1e1e1;
-            box-shadow: inset 0 1px #fbfbfb, inset 0 -1px #fbfbfb, 0 1px rgba(0, 0, 0, 0.072);
+            box-shadow: inset 0 -1px rgba(255, 255, 255, 0.2), inset 0 1px rgba(255, 255, 255, 0.15),
+                        0 1px 1px rgba(0, 0, 0, 0.035), 0 1px 2px rgba(0, 0, 0, 0.044);
         }
         navigationbar.nav-flat:backdrop .nav-field, navigationbar.nav-flat:backdrop .nav-field .nav-dim,
         navigationbar.nav-flat:backdrop .nav-field breadcrumbs, navigationbar.nav-flat:backdrop .nav-field button {
-            color: #979797;
+            color: #969696;
         }
         /* Unfocused, the field being edited keeps its look and loses the glow; the selection turns grey */
         navigationbar.nav-flat:backdrop .nav-field.editing {
             background: #ffffff; background-clip: padding-box; border: 1px solid #c8c8c8; color: #333333;
-            box-shadow: inset 0 1px #e8e8e8, inset 0 -1px #f3f3f3;
+            box-shadow: 0 1px rgba(255, 255, 255, 0.3), inset 0 1px 1px rgba(0, 0, 0, 0.05),
+                        inset 0 0 1px 1px rgba(0, 0, 0, 0.05);
         }
         navigationbar.nav-flat:backdrop entry.nav-entry > text > selection {
-            background-color: #ebebeb; color: #333333;
+            background-color: alpha(#333333, 0.1); color: #333333;
         }
         navigationbar.nav-flat popover.nav-popover > contents {
-            box-shadow: inset 0 -1px #fbfbfb, 0 3px 4px rgba(0, 0, 0, 0.3);
+            background-clip: padding-box; border-radius: 6px;
+            box-shadow: inset 0 -1px rgba(255, 255, 255, 0.2), inset 0 1px rgba(255, 255, 255, 0.3),
+                        inset 1px 0 rgba(255, 255, 255, 0.07), inset -1px 0 rgba(255, 255, 255, 0.07),
+                        0 3px 4px rgba(0, 0, 0, 0.15), 0 3px 3px -3px rgba(0, 0, 0, 0.35);
         }
+        navigationbar.nav-flat popover.nav-popover list > row:hover,
+        navigationbar.nav-flat popover.nav-popover listview > row:hover,
+        navigationbar.nav-flat popover.nav-popover gridview > child:hover,
+        navigationbar.nav-flat popover.nav-popover list > row:selected,
+        navigationbar.nav-flat popover.nav-popover listview > row:selected,
+        navigationbar.nav-flat popover.nav-popover gridview > child:selected { background: #dcdcdc; }
 
         navigationbar.nav-flat.night .nav-part {
             background: #333333; background-clip: padding-box; border-color: #242424;
-            box-shadow: inset 0 1px #3f3f3f, inset 0 -1px #3b3b3b, 0 1px rgba(0, 0, 0, 0.14);
+            box-shadow: inset 0 -1px rgba(255, 255, 255, 0.04), inset 0 1px rgba(255, 255, 255, 0.06),
+                        inset 1px 0 rgba(255, 255, 255, 0.014), inset -1px 0 rgba(255, 255, 255, 0.014),
+                        0 1px 1px rgba(0, 0, 0, 0.07), 0 1px 2px rgba(0, 0, 0, 0.08);
+        }
+        navigationbar.nav-flat.night .nav-line {
+            --line: color-mix(in srgb, @accent_color 94%, white);
+            background: linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+                        linear-gradient(to right, var(--line), color-mix(in srgb, var(--line) 75%, white) 33%,
+                                        var(--line) 66%);
+        }
+        navigationbar.nav-flat.night button.nav-part:disabled {
+            box-shadow: inset 0 -1px rgba(255, 255, 255, 0.04), inset 0 1px rgba(255, 255, 255, 0.06),
+                        inset 1px 0 rgba(255, 255, 255, 0.014), inset -1px 0 rgba(255, 255, 255, 0.014),
+                        0 1px 1px rgba(0, 0, 0, 0.05);
+        }
+        navigationbar.nav-flat.night .nav-track {
+            background: linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, rgba(255, 255, 255, 0.014) 1px);
         }
         navigationbar.nav-flat.night button.nav-part:active,
         navigationbar.nav-flat.night menubutton.nav-part > button:checked {
             background: #333333; background-clip: padding-box; border-color: #242424;
-            box-shadow: inset 0 1px #2e2e2e, inset 0 -1px #313131, 0 1px rgba(255, 255, 255, 0.05);
+            box-shadow: 0 1px rgba(255, 255, 255, 0.055), inset 0 1px 1px rgba(0, 0, 0, 0.05),
+                        inset 0 0 1px 1px rgba(0, 0, 0, 0.05);
         }
         navigationbar.nav-flat.night .nav-field.editing {
             background: #3a3a3a; background-clip: padding-box; border: 1px solid #242424;
-            box-shadow: inset 0 1px #343434, inset 0 -1px #373737, 0 1px rgba(255, 255, 255, 0.07),
-                        0 0 0 2px color-mix(in srgb, var(--nav-ring) 27%, transparent);
+            box-shadow: 0 0 0 2px alpha(@accent_color, 0.3), 0 1px rgba(255, 255, 255, 0.06),
+                        inset 0 1px 1px rgba(0, 0, 0, 0.05), inset 0 0 1px 1px rgba(0, 0, 0, 0.05);
         }
         navigationbar.nav-flat.night entry.nav-entry > text > selection {
-            background-color: color-mix(in srgb, var(--nav-accent) 35%, transparent);
+            background-color: alpha(shade(@accent_color, 0.85), 0.5);
+            color: mix(shade(@accent_color, 1.1), white, 0.75);
         }
         navigationbar.nav-flat.night:backdrop .nav-part {
             background: #333333; background-clip: padding-box; border-color: #2b2b2b;
-            box-shadow: inset 0 1px #393939, inset 0 -1px #373737, 0 1px rgba(0, 0, 0, 0.08);
+            box-shadow: inset 0 -1px rgba(255, 255, 255, 0.02), inset 0 1px rgba(255, 255, 255, 0.03),
+                        inset 1px 0 rgba(255, 255, 255, 0.012), inset -1px 0 rgba(255, 255, 255, 0.012),
+                        0 1px 1px rgba(0, 0, 0, 0.035), 0 1px 2px rgba(0, 0, 0, 0.04);
         }
         navigationbar.nav-flat.night:backdrop .nav-field, navigationbar.nav-flat.night:backdrop .nav-field .nav-dim,
         navigationbar.nav-flat.night:backdrop .nav-field breadcrumbs,
-        navigationbar.nav-flat.night:backdrop .nav-field button { color: #999999; }
+        navigationbar.nav-flat.night:backdrop .nav-field button { color: #9b9b9b; }
         navigationbar.nav-flat.night:backdrop .nav-field.editing {
             background: #3a3a3a; background-clip: padding-box; border: 1px solid #242424; color: #ffffff;
-            box-shadow: inset 0 1px #343434, inset 0 -1px #373737;
+            box-shadow: 0 1px rgba(255, 255, 255, 0.06), inset 0 1px 1px rgba(0, 0, 0, 0.05),
+                        inset 0 0 1px 1px rgba(0, 0, 0, 0.05);
         }
         navigationbar.nav-flat.night:backdrop entry.nav-entry > text > selection {
-            background-color: #4d4d4d; color: #ffffff;
+            background-color: alpha(white, 0.1); color: #ffffff;
         }
         navigationbar.nav-flat.night popover.nav-popover > contents {
             border-color: rgba(0, 0, 0, 0.75);
-            box-shadow: inset 0 1px #3f3f3f, inset 0 -1px #3b3b3b, inset 1px 0 #353535, inset -1px 0 #353535,
-                        0 3px 4px rgba(0, 0, 0, 0.45);
+            box-shadow: inset 0 -1px rgba(255, 255, 255, 0.04), inset 0 1px rgba(255, 255, 255, 0.06),
+                        inset 1px 0 rgba(255, 255, 255, 0.014), inset -1px 0 rgba(255, 255, 255, 0.014),
+                        0 3px 4px rgba(0, 0, 0, 0.25), 0 3px 3px -3px rgba(0, 0, 0, 0.45);
+        }
+        navigationbar.nav-flat.night popover.nav-popover list > row:hover,
+        navigationbar.nav-flat.night popover.nav-popover listview > row:hover,
+        navigationbar.nav-flat.night popover.nav-popover gridview > child:hover,
+        navigationbar.nav-flat.night popover.nav-popover list > row:selected,
+        navigationbar.nav-flat.night popover.nav-popover listview > row:selected,
+        navigationbar.nav-flat.night popover.nav-popover gridview > child:selected {
+            background: #515151;
+            box-shadow: inset 1px 0 rgba(255, 255, 255, 0.014), inset -1px 0 rgba(255, 255, 255, 0.014);
         }
 
         headerbar.navigation-header, headerbar.navigation-header > windowhandle > box {
@@ -732,11 +818,16 @@ public class NavigationBar : Gtk.Widget {
             int start = (int) Math.round (origin.x);
             // Off the centre by more than a rounding
             if ((total - room - 2 * start).abs () > 1) {
-                place (total, start, room, needed, out x, out width);
+                if (flat) {
+                    width = int.max (0, 2 * int.min (total / 2 - start, start + room - total / 2));
+                    x = (total - width) / 2 - start;
+                } else {
+                    place (total, start, room, needed, out x, out width);
+                }
                 return;
             }
         }
-        width = width_for (room);
+        width = flat ? room : width_for (room);
         x = (room - width) / 2;
     }
 
@@ -759,6 +850,7 @@ public class NavigationBar : Gtk.Widget {
         unwatch ();
         if (!searching) {
             left_text = entry.text;
+            left_modified = modified && entry.text != start_text && entry.text != "";
             left_caret = entry_text.cursor_position;
             left_bound = entry_text.selection_bound;
         }
@@ -818,6 +910,14 @@ public class NavigationBar : Gtk.Widget {
         entry_text.select_region (bound, caret);
     }
 
+    // Changed text comes back to a browser's field with its clear icon, however the application brings it back
+    private void bring_back_clear_icon (string shown) {
+        if (flat && editing && !searching && left_modified && shown == left_text) {
+            modified = true;
+            update ();
+        }
+    }
+
     private void begin (bool search, string initial, bool select) {
         if (!editing && get_root () != null) {
             previous_focus.set (get_root ().get_focus ());
@@ -829,6 +929,7 @@ public class NavigationBar : Gtk.Widget {
         start_text = initial;
         update ();
         text = initial;
+        bring_back_clear_icon (initial);
         entry.grab_focus_without_selecting ();
         if (select) {
             entry.select_region (0, -1);
@@ -951,6 +1052,7 @@ public class NavigationBar : Gtk.Widget {
     private void on_activate () {
         var typed = entry.text;
         stop_editing ();
+        left_modified = false;
         accepted (typed);
     }
 
@@ -966,7 +1068,14 @@ public class NavigationBar : Gtk.Widget {
     }
 
     internal void on_icon_press (Gtk.EntryIconPosition position) {
-        if (position == Gtk.EntryIconPosition.SECONDARY) {
+        if (position != Gtk.EntryIconPosition.SECONDARY) {
+            return;
+        }
+        if (flat) {
+            // A browser's suggestions and icon stay, and the application hears of no edit
+            text = "";
+            completion = null;
+        } else {
             entry.text = "";
             suggestions.popdown ();
         }

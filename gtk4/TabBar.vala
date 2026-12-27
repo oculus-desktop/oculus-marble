@@ -71,26 +71,38 @@ private const string LINED_TAB_CSS = """
         border-top: 1px solid #cfcfcf; border-bottom-color: #ebebeb;
         box-shadow: inset 0 1px #e7e7e7, inset 0 -1px #f2f2f2;
     }
-    tabbar.marble-tabs.marble-lined tab { margin: 1px 0; }
+    /* The desktop theme's tabs: the outline is a shadow around the tab, so it sits a pixel in from the 1px border's place */
+    tabbar.marble-tabs.marble-lined tab { margin: 2px 1px; border: none; }
+    tabbar.marble-tabs.marble-lined tab button.tab-close-button { margin-left: 6px; margin-right: 14px; }
     tabbar.marble-tabs.marble-lined .pinned tab { min-width: 32px; }
+    tabbar.marble-tabs.marble-lined tab .tab-indicator { margin-right: 2px; }
     tabbar.marble-tabs.marble-lined tabbox > separator {
-        min-width: 1px; margin: 7px 0; background: #b0b0b0; box-shadow: 1px 0 #cfcfcf;
+        min-width: 1px; margin: 7px 0; border: none; background: #b0b0b0; box-shadow: 1px 0 #cfcfcf;
     }
     /* libadwaita hides the ones beside the chosen tab and the one under the pointer */
     tabbar.marble-tabs.marble-lined tabbox > separator:not(.hidden) { opacity: 1; }
     tabbar.marble-tabs.marble-lined .start-action button, tabbar.marble-tabs.marble-lined .end-action button {
         color: currentColor;
     }
+    /* A theme dims buttons in an unfocused window a second time */
+    tabbar.marble-tabs.marble-lined:backdrop .start-action button:backdrop,
+    tabbar.marble-tabs.marble-lined:backdrop .end-action button:backdrop {
+        color: #333333; filter: opacity(0.5); background-image: none;
+    }
+    tabbar.marble-tabs.marble-lined.dark-scheme:backdrop .start-action button:backdrop,
+    tabbar.marble-tabs.marble-lined.dark-scheme:backdrop .end-action button:backdrop { color: #ffffff; }
     tabbar.marble-tabs.marble-lined tab:selected {
-        background-color: #ffffff; border-color: #cdcdcd #cdcdcd #b0b0b0 #cdcdcd;
-        box-shadow: 0 1px #f2f2f2;
+        background-color: #ffffff;
+        box-shadow: inset 0 -1px rgba(255, 255, 255, 0.2), inset 0 1px rgba(255, 255, 255, 0.3),
+                    0 0 0 1px rgba(0, 0, 0, 0.16), 0 1px 1px rgba(0, 0, 0, 0.07), 0 1px 2px rgba(0, 0, 0, 0.08);
     }
 
-    tabbar.marble-tabs.marble-lined:backdrop revealer > box { border-bottom-color: #f2f2f2; box-shadow: inset 0 1px #e7e7e7; }
-    tabbar.marble-tabs.marble-lined:backdrop tabbox > separator { background: #d5d5d5; box-shadow: none; }
-    tabbar.marble-tabs.marble-lined:backdrop .start-action button { color: #979797; }
+    tabbar.marble-tabs.marble-lined:backdrop revealer > box {
+        border-bottom-color: #f2f2f2; box-shadow: inset 0 1px #e7e7e7, inset 0 -1px #f9f9f9;
+    }
+    tabbar.marble-tabs.marble-lined:backdrop tabbox > separator { background: #b5b5b5; box-shadow: 1px 0 #d5d5d5; }
     tabbar.marble-tabs.marble-lined:backdrop tab:selected {
-        background-color: #f8f8f8; border-color: #d3d3d3 #d3d3d3 #b6b6b6 #d3d3d3; box-shadow: 0 1px #f9f9f9;
+        background-color: #f8f8f8;
     }
 
     tabbar.marble-tabs.marble-lined.dark-scheme revealer > box {
@@ -99,19 +111,17 @@ private const string LINED_TAB_CSS = """
     }
     tabbar.marble-tabs.marble-lined.dark-scheme tabbox > separator { background: #131313; box-shadow: 1px 0 #1d1d1d; }
     tabbar.marble-tabs.marble-lined.dark-scheme tab:selected {
-        background-color: #333333; border-color: #212121 #212121 #1d1d1d #212121;
-        box-shadow: inset 0 1px #3f3f3f, inset 1px 0 #373737, inset -1px 0 #373737, inset 0 -1px #3b3b3b,
-                    0 1px #2b2b2b;
+        background-color: #333333;
+        box-shadow: inset 0 -1px rgba(255, 255, 255, 0.04), inset 0 1px rgba(255, 255, 255, 0.06),
+                    inset 1px 0 rgba(255, 255, 255, 0.014), inset -1px 0 rgba(255, 255, 255, 0.014),
+                    0 0 0 1px rgba(0, 0, 0, 0.24), 0 1px 1px rgba(0, 0, 0, 0.07), 0 1px 2px rgba(0, 0, 0, 0.08);
     }
     tabbar.marble-tabs.marble-lined.dark-scheme:backdrop revealer > box {
-        background: #323232; border-bottom-color: #2c2c2c; box-shadow: inset 0 1px #242424;
+        background: #323232; border-bottom-color: #2c2c2c; box-shadow: inset 0 1px #242424, inset 0 -1px #313131;
     }
-    tabbar.marble-tabs.marble-lined.dark-scheme:backdrop tabbox > separator { background: #212121; box-shadow: none; }
-    tabbar.marble-tabs.marble-lined.dark-scheme:backdrop .start-action button { color: #999999; }
+    tabbar.marble-tabs.marble-lined.dark-scheme:backdrop tabbox > separator { background: #151515; box-shadow: 1px 0 #212121; }
     tabbar.marble-tabs.marble-lined.dark-scheme:backdrop tab:selected {
-        background-color: #313131; border-color: #262626 #262626 #202020 #262626;
-        box-shadow: inset 0 1px #3d3d3d, inset 1px 0 #353535, inset -1px 0 #353535, inset 0 -1px #393939,
-                    0 1px #313131;
+        background-color: #313131;
     }
 """;
 

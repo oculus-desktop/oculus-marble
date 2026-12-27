@@ -132,8 +132,8 @@ from; `start_editing`, `start_search`, `accepted`, `text_edited`), a refresh but
 `show_suggestions`, moves its selection on `suggestion_move`, and offers inline completion with `completion`. Ctrl+L edits
 the address; `keep_buttons_while_editing` and `select_all_on_click = false` give a file manager's behaviour.
 
-For a browser: `flat` gives its even colours, 31 px height and popover frame, and `progress_line` a thin line along the
-bottom. `left_widget` puts the app's own widget in the left button's place, `action_button` is the right button (an
+For a browser: `flat` gives its even colours, 32 px height and popover frame, all the room about the header's centre,
+and a clear icon that leaves the suggestions as they are (without `text_edited`); `progress_line` a thin line along the bottom. `left_widget` puts the app's own widget in the left button's place, `action_button` is the right button (an
 action name on it decides its sensitivity), and `text_field` is the `Gtk.Text` edited, with `composing` while an input
 method is at work. `return_pressed` comes before Return ends editing, `resume_editing` brings back the last text and
 caret, and `keep_editing_on_header_click` leaves editing on. A button as `content` reads as plain text; suggestions may

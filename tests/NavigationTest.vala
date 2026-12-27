@@ -680,27 +680,50 @@ private void test_bar_flat (Fixture* unused) {
     manager.color_scheme = Adw.ColorScheme.FORCE_LIGHT;
     f.bar.flat = true;
     spin ();
-    assert_cmpint (f.bar.get_height (), CompareOperator.EQ, 31);
+    assert_cmpint (f.bar.get_height (), CompareOperator.EQ, 32);
     // One colour from top to bottom, but for the lines inside the borders
     assert_colour (pixel (f, 100, 0), 200, 200, 200);
     assert_colour (pixel (f, 100, 1), 251, 251, 251);
-    for (int y = 2; y < 29; y += 13) {
+    for (int y = 2; y < 30; y += 13) {
         assert_colour (pixel (f, 100, y), 250, 250, 250);
     }
     manager.color_scheme = Adw.ColorScheme.FORCE_DARK;
     spin ();
     assert_colour (pixel (f, 100, 0), 36, 36, 36);
     assert_colour (pixel (f, 100, 1), 63, 63, 63);
-    for (int y = 2; y < 29; y += 13) {
+    for (int y = 2; y < 30; y += 13) {
         assert_colour (pixel (f, 100, y), 51, 51, 51);
     }
-    assert_colour (pixel (f, 100, 29), 59, 59, 59);
+    assert_colour (pixel (f, 100, 30), 59, 59, 59);
     f.bar.flat = false;
     spin ();
     assert_false (f.bar.has_css_class ("nav-flat"));
     assert_cmpint (f.bar.get_height (), CompareOperator.EQ, 27);
     manager.color_scheme = Adw.ColorScheme.FORCE_LIGHT;
     f.window.destroy ();
+
+    // All the room, without easing, and suggestions that outlive the text
+    var wide = new Marble.NavigationBar () { flat = true };
+    wide.suggestions.child = new Gtk.Label ("row");
+    var window = new Gtk.Window () { child = wide, default_width = 700 };
+    window.present ();
+    spin ();
+    assert_cmpint ((int) bounds (wide.get_first_child (), wide).size.width, CompareOperator.EQ, wide.get_width ());
+    wide.start_editing ("abc");
+    ((Gtk.Editable) wide.text_field).text = "abcd";
+    wide.stop_editing ();
+    wide.start_editing ("abcd");
+    assert_cmpstr (((Gtk.Entry) wide.text_field.get_parent ()).secondary_icon_name, CompareOperator.EQ,
+                   "edit-clear-symbolic");
+    wide.show_suggestions ();
+    spin ();
+    int edits = 0;
+    wide.text_edited.connect (() => edits++);
+    wide.on_icon_press (Gtk.EntryIconPosition.SECONDARY);
+    assert_cmpint (edits, CompareOperator.EQ, 0);
+    assert_cmpstr (wide.text, CompareOperator.EQ, "");
+    assert_true (wide.suggestions.visible);
+    window.destroy ();
 }
 
 private void test_bar_left_widget (Fixture* unused) {
