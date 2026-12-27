@@ -34,6 +34,9 @@ void test_css_names_the_colour () {
     var css = new Marble.Brand ("#cf4033", "#8f2a22").css (true);
     assert_true (css.contains ("@define-color color_primary #8f2a22;"));
     assert_true (css.contains ("color: #ffffff"));
+    // A menu's heading keeps the menu's colour when the bar's text turns light or dark
+    assert_true (css.contains ("glass-light-text headerbar popover .title,"));
+    assert_true (css.contains ("glass-dark-text headerbar popover .title { color: #fafafa; }"));
 }
 
 int main (string[] args) {

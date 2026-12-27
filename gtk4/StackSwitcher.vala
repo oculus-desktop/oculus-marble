@@ -31,11 +31,11 @@ public class StackSwitcher : Object {
                 background-color: @accent_color;
                 background-image: linear-gradient(to bottom, alpha(white, 0.18), alpha(white, 0));
                 border-color: mix(@accent_color, black, 0.25);
-                box-shadow: inset 0 1px 0 0 alpha(white, 0.25), 0 1px 2px alpha(black, 0.25);
+                box-shadow: var(--flat-shadow, inset 0 1px 0 0 alpha(white, 0.25), 0 1px 2px alpha(black, 0.25));
                 color: white; font-weight: 600;
             }
-            stackswitcher.marble-switcher > button:checked label { color: white; text-shadow: 0 1px 1px alpha(black, 0.3); }
-            stackswitcher.marble-switcher > button:focus-visible { outline: 2px solid alpha(@accent_color, 0.5); }
+            stackswitcher.marble-switcher > button:checked label { color: white; text-shadow: var(--flat-shadow, 0 1px 1px alpha(black, 0.3)); }
+            stackswitcher.marble-switcher > button:focus-visible { outline: var(--focus-outline, 2px solid alpha(@accent_color, 0.5)); }
         """);
         Gtk.StyleContext.add_provider_for_display (display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
     }

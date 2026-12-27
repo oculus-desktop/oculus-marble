@@ -7,11 +7,13 @@ package per Granite major, and a toolkit-free part under all of them.
 | --- | --- | --- |
 | `core/` the model service client (`Marble.ModelsClient`) | `oculus-marble-core` | built, tested |
 | `core/Contractor.vala` (`Marble.Contractor`): the system's actions on files, with their submenus (Photos) | `oculus-marble-core` | built, tested |
+| `core/DesktopTheme.vala` (`Marble.DesktopTheme`): the chosen desktop theme, for colours an app draws itself (Terminal, Code) | `oculus-marble-core` | built, tested |
 | `widgets/` the Ask panel source, shared by both builds | | |
 | `gtk4/SourceList.vala` (`Marble.SourceList`): elementary's source list for app sidebars (Code, Mail) | `oculus-marble7`, `oculus-marble9` | built, tested |
 | `Marble.SourceList.places_style`, `drag_and_drop`, `add_footer_action`: a file manager's places sidebar (usage bars, eject, spinner, reorder, file drops as hooks for the app); off by default | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
 | `gtk4/HeaderSplit.vala` (`Marble.follow_window_controls`): a sidebar header and a content header each get their side of the window's buttons | `oculus-marble7`, `oculus-marble9` | built, tested |
 | `gtk4/TabBar.vala` (`Marble.style_tab_bar`): a file manager's tabs for `Adw.TabBar`, or with `TabStyle.LINED` a browser's (lines under the header and between tabs, narrow pinned tabs); the app supplies New Tab and Closed Tabs as its start and end action widgets | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
+| `gtk4/Flat.vala` (`Marble.FlatPage`, `FlatSidebar`, `FlatLayout`, `Marble.Flat`): flat windows that themes can make glass | `oculus-marble7`, `oculus-marble9` | built, tested |
 | `gtk4/SettingsView.vala` (`Marble.SettingsView`): settings pages with tabs and search (Oculus Web) | `oculus-marble7`, `oculus-marble9` | built, tested |
 | `gtk4/FileGrid.vala`, `FileCell.vala`, `FileItem.vala`, `FileView.vala` (`Marble.FileGrid`): a file manager's icon view over an app's own model, no file-system code | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
 | `gtk4/FileList.vala`, `FileRows.vala` (`Marble.FileList`): the list view, with expandable folders and sortable columns | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
@@ -22,6 +24,14 @@ package per Granite major, and a toolkit-free part under all of them.
 | `gtk4/` widgets for Granite 7 (GTK 4: Terminal, Code) | `oculus-marble7` | built |
 | `gtk4/NavigationBar.vala` (`Marble.NavigationBar`): the address or path bar of a header bar | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
 | `gtk4/Breadcrumbs.vala` (`Marble.Breadcrumbs`): a path as chevron crumbs that shrink when too long | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
+
+## Flat windows
+
+A window with no header bar of its own is built from `Marble.FlatPage` (append its header bar, then what it shows),
+`Marble.FlatSidebar`, or `Marble.FlatLayout` for the two side by side. A layout of your own is marked with
+`Marble.Flat.page ()` and `Marble.Flat.sidebar ()`. Under Watson they look like plain boxes. Under Stained Glass the whole
+window becomes glass, with no code in the app: it is never given the `glass`, `background` or `glass-pane` classes by
+hand. A window with a part that is none of these is left solid. New apps with a flat design use these.
 
 ## The client
 
