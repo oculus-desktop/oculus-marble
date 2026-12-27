@@ -46,6 +46,16 @@ if python.found()
     test('new-packs', find_program('bash'), args: [files('tool-test.sh'), new_pack_test, meson.current_source_dir(), 'files.list'], timeout: 90)
 endif
 
+contractor_test = executable(
+    'contractor-test',
+    'ContractorTest.vala',
+    dependencies: [marble_core_dep],
+    vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1'],
+)
+if find_program('dbus-daemon', required: false).found()
+    test('contractor', contractor_test, timeout: 60)
+endif
+
 test('lint', find_program('bash'), args: [files('lint-test.sh'), meson.project_source_root() / 'tools', meson.current_source_dir()], timeout: 30)
 
 if get_option('examples') and get_option('granite').contains('9')
@@ -136,6 +146,18 @@ if get_option('granite').contains('9')
     )
     test('settings-view-9', find_program('bash'), args: [files('ask-legacy-test.sh'), settings_view_test,
          meson.current_source_dir(), meson.project_build_root() / 'core', meson.project_build_root() / 'gtk4'], timeout: 90)
+endif
+
+# The header bar colours: no display needed
+if get_option('granite').contains('9')
+    brand_test = executable(
+        'brand-test',
+        'BrandTest.vala',
+        dependencies: [marble9_dep],
+        vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1',
+                    '--vapidir', meson.project_build_root() / 'gtk4', '--pkg', 'marble-9'],
+    )
+    test('brand', brand_test)
 endif
 
 # Each widget vapi brings the packages it refers to

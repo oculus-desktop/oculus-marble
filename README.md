@@ -6,6 +6,7 @@ package per Granite major, and a toolkit-free part under all of them.
 | Part | Package | Status |
 | --- | --- | --- |
 | `core/` the model service client (`Marble.ModelsClient`) | `oculus-marble-core` | built, tested |
+| `core/Contractor.vala` (`Marble.Contractor`): the system's actions on files, with their submenus (Photos) | `oculus-marble-core` | built, tested |
 | `widgets/` the Ask panel source, shared by both builds | | |
 | `gtk4/SourceList.vala` (`Marble.SourceList`): elementary's source list for app sidebars (Code, Mail) | `oculus-marble7`, `oculus-marble9` | built, tested |
 | `Marble.SourceList.places_style`, `drag_and_drop`, `add_footer_action`: a file manager's places sidebar (usage bars, eject, spinner, reorder, file drops as hooks for the app); off by default | `oculus-marble7`, `oculus-marble9` | built, tested, compared off-screen under Granite 9 and libadwaita |
