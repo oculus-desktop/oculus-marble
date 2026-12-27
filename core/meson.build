@@ -27,6 +27,7 @@ marble_core = library(
     'packs/Create.vala',
     'ModelPrefs.vala',
     'Contractor.vala',
+    'DesktopTheme.vala',
     dependencies: core_deps + [meson.get_compiler('vala').find_library('posix')],
     vala_header: 'marble-core.h',
     vala_vapi: 'marble-core-1.vapi',

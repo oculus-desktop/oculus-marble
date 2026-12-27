@@ -56,6 +56,16 @@ if find_program('dbus-daemon', required: false).found()
     test('contractor', contractor_test, timeout: 60)
 endif
 
+desktop_theme_test = executable(
+    'desktop-theme-test',
+    'DesktopThemeTest.vala',
+    dependencies: [marble_core_dep],
+    vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1'],
+)
+if find_program('dbus-daemon', required: false).found()
+    test('desktop-theme', desktop_theme_test, timeout: 90)
+endif
+
 test('lint', find_program('bash'), args: [files('lint-test.sh'), meson.project_source_root() / 'tools', meson.current_source_dir()], timeout: 30)
 
 if get_option('examples') and get_option('granite').contains('9')
