@@ -63,6 +63,15 @@ public interface FileView : Gtk.Widget {
     /** Where a name too long for its room is cut */
     public abstract Pango.EllipsizeMode name_ellipsize { get; set; }
 
+    /** Whether resting on an item shows its whole name in a tooltip */
+    public abstract bool name_tooltips { get; set; }
+    /** Whether names can be edited in place (the default). When off, F2 is left to the application */
+    public abstract bool renamable { get; set; }
+    /** Whether Ctrl with the wheel, plus, minus or 0 changes the size (the default); zoom_level always does */
+    public abstract bool user_zoom { get; set; }
+    /** Whether a click or right click on blank space takes the selection away (the default) */
+    public abstract bool blank_unselects { get; set; }
+
     /**
      * Whether one click on a folder's icon or name opens it (the default). When off, that click selects, and two open.
      */
@@ -93,6 +102,22 @@ public interface FileView : Gtk.Widget {
     }
 }
 
+/** The keys that, with Ctrl, change the size */
+internal bool is_zoom_key (uint keyval) {
+    switch (keyval) {
+        case Gdk.Key.plus:
+        case Gdk.Key.equal:
+        case Gdk.Key.KP_Add:
+        case Gdk.Key.minus:
+        case Gdk.Key.KP_Subtract:
+        case Gdk.Key.@0:
+        case Gdk.Key.KP_0:
+            return true;
+        default:
+            return false;
+    }
+}
+
 /** What a drag that starts with a button offers: the right one asks what to do when it is let go */
 internal Gdk.DragAction source_actions (uint button) {
     return button == Gdk.BUTTON_SECONDARY
@@ -120,10 +145,26 @@ internal void follow_scheme (Gtk.Widget widget) {
 
 /**
  * Lays the text of a widget out on whole pixels, with hinted metrics, whatever the application's font rendering: the
- * sizes of the views are measured in such text, and unhinted text is a little wider and lower
+ * sizes of the views are measured in such text, and unhinted text is a little wider and lower. With hinted off, as
+ * for the views in the desktop theme's style, the widget is given back the application's rendering
  */
-internal void hint_text (Gtk.Widget widget) {
+internal void hint_text (Gtk.Widget widget, bool hinted = true) {
     var context = widget.get_pango_context ();
+    if (!hinted) {
+        // Back to what the application has; nothing to do for text never hinted
+        var fresh = widget.create_pango_context ();
+        unowned Cairo.FontOptions? wanted = Pango.cairo_context_get_font_options (fresh);
+        unowned Cairo.FontOptions? options = Pango.cairo_context_get_font_options (context);
+        if (context.get_round_glyph_positions () == fresh.get_round_glyph_positions ()
+            && (options == null ? wanted == null : wanted != null && options.equal (wanted))) {
+            return;
+        }
+        Pango.cairo_context_set_font_options (context, wanted);
+        context.set_round_glyph_positions (fresh.get_round_glyph_positions ());
+        context.changed ();
+        widget.queue_resize ();
+        return;
+    }
     unowned Cairo.FontOptions? current = Pango.cairo_context_get_font_options (context);
     if (current != null && current.get_hint_metrics () == Cairo.HintMetrics.ON && context.get_round_glyph_positions ()) {
         return;

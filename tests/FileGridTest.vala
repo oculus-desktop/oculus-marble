@@ -711,6 +711,42 @@ private void test_theme_options () {
     assert_cmpfloat (f.grid.get_cell (1).get_helper_rect ().size.width, CompareOperator.GT, 0);
 }
 
+private void test_choices () {
+    assert_false (f.grid.name_tooltips);
+    assert_true (f.grid.renamable && f.grid.user_zoom && f.grid.blank_unselects);
+    assert_null (f.grid.get_cell (0).tooltip_text);
+    f.grid.name_tooltips = true;
+    f.spin ();
+    assert_cmpstr (f.grid.get_cell (0).tooltip_text, CompareOperator.EQ, "item 00");
+
+    f.grid.renamable = false;
+    f.grid.select (1);
+    f.grid.start_rename (1);
+    assert_null (f.grid.editor);
+    assert_false (f.grid.key (Gdk.Key.F2, 0));
+
+    var level = f.grid.zoom_level;
+    f.grid.user_zoom = false;
+    f.grid.wheel (-1, Gdk.ModifierType.CONTROL_MASK, Gdk.ScrollUnit.WHEEL);
+    assert_false (f.grid.key (Gdk.Key.plus, Gdk.ModifierType.CONTROL_MASK));
+    assert_cmpint (f.grid.zoom_level, CompareOperator.EQ, level);
+
+    f.grid.blank_unselects = false;
+    f.grid.press (1, 1, 800, 580, 0);
+    f.grid.release (1, 800, 580);
+    f.grid.stop_band ();
+    f.grid.press (3, 1, 800, 580, 0);
+    assert_cmpstr (f.selected (), CompareOperator.EQ, "1");
+
+    // An item's menu leaves its mark until the view is used again
+    f.grid.theme_style = true;
+    f.spin ();
+    f.click (2, 60, 40, 0, 3);
+    assert_true (f.grid.has_css_class ("menu"));
+    f.grid.press (1, 1, 800, 580, 0);
+    assert_false (f.grid.has_css_class ("menu"));
+}
+
 private void add (string name, TestFixtureFunc test) {
     TestSuite.get_root ().add (new TestCase (name, set_up, test, tear_down));
 }
@@ -746,6 +782,7 @@ public int main (string[] args) {
     add ("double-click-to-open", (TestFixtureFunc) test_double_click_to_open);
     add ("rename", (TestFixtureFunc) test_rename);
     add ("model-and-direction", (TestFixtureFunc) test_model_and_direction);
+    add ("choices", (TestFixtureFunc) test_choices);
     add ("theme-options", (TestFixtureFunc) test_theme_options);
     add ("disposal", (TestFixtureFunc) test_disposal);
     return Test.run ();

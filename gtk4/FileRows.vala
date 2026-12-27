@@ -75,9 +75,25 @@ public abstract class FileRows : Gtk.Widget, FileView {
             } else {
                 remove_css_class ("theme-style");
             }
+            restyle ();
             styled ();
         }
     }
+
+    private bool _name_tooltips = false;
+    public bool name_tooltips {
+        get { return _name_tooltips; }
+        set {
+            _name_tooltips = value;
+            restyle ();
+        }
+    }
+
+    public bool renamable { get; set; default = true; }
+    public bool user_zoom { get; set; default = true; }
+    public bool blank_unselects { get; set; default = true; }
+    /** Whether a right click anywhere on a row is one on its item, beside the name too */
+    public bool row_is_item { get; set; default = false; }
 
     private Pango.EllipsizeMode _name_ellipsize = Pango.EllipsizeMode.END;
     public Pango.EllipsizeMode name_ellipsize {
@@ -97,7 +113,7 @@ public abstract class FileRows : Gtk.Widget, FileView {
     }
 
     internal void configure (FileCell cell) {
-        cell.set_common_options (_hover_marks, _name_ellipsize);
+        cell.set_common_options (_hover_marks, _name_ellipsize, _name_tooltips, !_theme_style);
         cell.set_row_options (_icon_margin, _name_spacing, row_notes, _folder_arrows);
     }
 
@@ -197,7 +213,8 @@ public abstract class FileRows : Gtk.Widget, FileView {
         .filerows listview > row:hover filecell.no-marks.night.file-hidden .icon {
             filter: contrast(0.885) brightness(0.678);
         }
-        /* As the desktop theme's lists: a grey selection, focused or not */
+        /* As the desktop theme's lists: a grey selection, focused or not, but on a dark theme the row the keys are on is
+           accented */
         .filerows.theme-style listview > row:selected,
         .filerows.theme-style:focus-within listview > row:selected.cursor:not(.renaming) {
             background-color: color-mix(in srgb, var(--fg-color, @text_color) 13.7%, transparent);
@@ -207,6 +224,10 @@ public abstract class FileRows : Gtk.Widget, FileView {
             background-color: alpha(@accent_color, 0.15);
             border: 1px solid alpha(@accent_color, 0.5);
             border-radius: var(--control-radius, 0.25rem);
+        }
+        .filerows.theme-style.dark-scheme.keyed:focus-within listview > row:selected.cursor:not(.renaming):not(:backdrop) {
+            color: @selected_fg_color;
+            background-color: color-mix(in srgb, @selected_fg_color 14%, transparent);
         }
     """;
 
@@ -575,7 +596,7 @@ public abstract class FileRows : Gtk.Widget, FileView {
 
     public void start_rename (uint position) {
         var cell = get_cell (position);
-        if (cell == null || cell.placeholder) {
+        if (cell == null || cell.placeholder || !renamable) {
             return;
         }
         select (position);
@@ -727,6 +748,13 @@ public abstract class FileRows : Gtk.Widget, FileView {
     /** Returns whether nothing else is to see this press */
     internal bool press (uint button, int n_press, double x, double y, Gdk.ModifierType modifiers) {
         press_done = true;
+        // The keyboard's row is shown as such until the pointer is used again alone; a click with a key held counts as
+        // the keyboard's, as GTK shows the focus then
+        if ((modifiers & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK)) != 0) {
+            add_css_class ("keyed");
+        } else {
+            remove_css_class ("keyed");
+        }
         if (in_chrome (x, y)) {
             return false;
         }
@@ -750,7 +778,7 @@ public abstract class FileRows : Gtk.Widget, FileView {
 
         menu_pending = false;
         if (button == Gdk.BUTTON_SECONDARY) {
-            if (on_item (hit) || hit == FileHit.HELPER) {
+            if (on_item (hit) || hit == FileHit.HELPER || (row_is_item && hit == FileHit.ROW && position >= 0)) {
                 if (!model.is_selected (position)) {
                     select (position);
                 }
@@ -760,7 +788,9 @@ public abstract class FileRows : Gtk.Widget, FileView {
                 }
                 context_menu_requested (item_at (position), x, y);
             } else {
-                unselect_all ();
+                if (blank_unselects) {
+                    unselect_all ();
+                }
                 context_menu_requested (null, x, y);
             }
             return true;
@@ -956,7 +986,7 @@ public abstract class FileRows : Gtk.Widget, FileView {
         band_y = y - header_height () + scrolled.vadjustment.value;
         pointer_x = x;
         pointer_y = y;
-        if (!toggles && !from_row) {
+        if (!toggles && !from_row && blank_unselects) {
             unselect_all ();
         }
     }
@@ -1038,7 +1068,7 @@ public abstract class FileRows : Gtk.Widget, FileView {
 
     /** Ctrl and the wheel zoom; the rest is the list's */
     internal bool wheel (double dy, Gdk.ModifierType modifiers) {
-        if (!(Gdk.ModifierType.CONTROL_MASK in modifiers)) {
+        if (!user_zoom || !(Gdk.ModifierType.CONTROL_MASK in modifiers)) {
             return false;
         }
         if (dy < 0) {
@@ -1069,6 +1099,9 @@ public abstract class FileRows : Gtk.Widget, FileView {
         var none = model.get_selection ().is_empty ();
 
         if (control) {
+            if (!user_zoom && is_zoom_key (keyval)) {
+                return false;
+            }
             switch (keyval) {
                 case Gdk.Key.plus:
                 case Gdk.Key.equal:
@@ -1097,6 +1130,9 @@ public abstract class FileRows : Gtk.Widget, FileView {
             return false;
         }
 
+        if ((keyval >= Gdk.Key.Home && keyval <= Gdk.Key.End) || (keyval >= Gdk.Key.KP_Home && keyval <= Gdk.Key.KP_End)) {
+            add_css_class ("keyed");
+        }
         var per_page = int.max (1, (int) scrolled.vadjustment.page_size / row_height () - 2);
         switch (keyval) {
             case Gdk.Key.Up:
@@ -1138,6 +1174,9 @@ public abstract class FileRows : Gtk.Widget, FileView {
                 unselect_all ();
                 return true;
             case Gdk.Key.F2:
+                if (!renamable) {
+                    return false;
+                }
                 rename_selected ();
                 return true;
             case Gdk.Key.Menu:

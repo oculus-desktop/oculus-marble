@@ -203,6 +203,8 @@ public class FileCell : Gtk.Widget {
     private Gtk.Label note = new Gtk.Label (null);
     private Gtk.Image arrow = new Gtk.Image.from_icon_name ("pan-end-symbolic");
     private bool marks = true;
+    private bool tooltips = false;
+    private bool hinted = true;
     /** Whether the item's note is shown */
     private bool notes = true;
     private bool arrows = false;
@@ -375,10 +377,14 @@ public class FileCell : Gtk.Widget {
         set_row_icon (metrics.icon);
     }
 
-    internal void set_common_options (bool marks, Pango.EllipsizeMode ellipsize) {
-        if (marks == this.marks && ellipsize == label.ellipsize) {
+    internal void set_common_options (bool marks, Pango.EllipsizeMode ellipsize, bool tooltips, bool hinted) {
+        if (marks == this.marks && ellipsize == label.ellipsize && tooltips == this.tooltips && hinted == this.hinted) {
             return;
         }
+        this.tooltips = tooltips;
+        this.hinted = hinted;
+        hint_text (label, hinted);
+        show_tooltip ();
         this.marks = marks;
         label.ellipsize = ellipsize;
         toggle_class ("no-marks", !marks);
@@ -468,23 +474,27 @@ public class FileCell : Gtk.Widget {
     // GTK lays its own options back on the text when a widget is rooted or a setting changes
     public override void system_setting_changed (Gtk.SystemSetting setting) {
         base.system_setting_changed (setting);
-        hint_text (label);
+        hint_text (label, hinted);
     }
 
     public override void map () {
-        hint_text (label);
+        hint_text (label, hinted);
         base.map ();
     }
 
     // Dimming goes towards a different grey on a dark theme, which a style sheet cannot tell by itself
     public override void css_changed (Gtk.CssStyleChange change) {
         base.css_changed (change);
-        hint_text (label);
+        hint_text (label, hinted);
         var text = get_color ();
         var night = text.red + text.green + text.blue > 1.5f;
         if (night != has_css_class ("night")) {
             toggle_class ("night", night);
         }
+    }
+
+    private void show_tooltip () {
+        tooltip_text = tooltips && item != null && !placeholder ? item.get_display_name () : null;
     }
 
     private void toggle_class (string name, bool on) {
@@ -510,6 +520,7 @@ public class FileCell : Gtk.Widget {
         icon.visible = !placeholder;
         label.label = item != null ? item.get_display_name () : "";
         icon.show_item (item, metrics.icon);
+        show_tooltip ();
 
         string[] names = item != null ? item.get_emblems () : new string[0];
         while (emblems.length > names.length) {

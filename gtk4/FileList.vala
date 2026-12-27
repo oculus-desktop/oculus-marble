@@ -93,16 +93,16 @@ private class TextCell : Gtk.Widget {
 
     public override void css_changed (Gtk.CssStyleChange change) {
         base.css_changed (change);
-        hint_text (label);
+        hint_text (label, column == null || column.hinted);
     }
 
     public override void system_setting_changed (Gtk.SystemSetting setting) {
         base.system_setting_changed (setting);
-        hint_text (label);
+        hint_text (label, column == null || column.hinted);
     }
 
     public override void map () {
-        hint_text (label);
+        hint_text (label, column == null || column.hinted);
         base.map ();
     }
 
@@ -137,6 +137,7 @@ private class TextCell : Gtk.Widget {
     private void on_margin () {
         label.margin_start = column.margin_start;
         label.margin_end = column.margin_end;
+        hint_text (label, column.hinted);
     }
 
     private void on_item_changed () {
@@ -154,6 +155,8 @@ private class ListColumn : GLib.Object {
     public Gtk.ColumnViewColumn column;
     public bool align_end;
     public int min_width;
+    /** Set before {@link margin_end}, which tells of it too */
+    public bool hinted = true;
     /** Set by the application: the width is then left as it, or the user, has it */
     public bool pinned = false;
     /** Set before {@link margin_end}, which tells of both */
@@ -212,7 +215,7 @@ private class ListColumn : GLib.Object {
         }
         longest = long.max (longest, length);
         int width;
-        hint_text (widget);
+        hint_text (widget, hinted);
         widget.create_pango_layout (text).get_pixel_size (out width, null);
         widest = int.max (widest, width);
     }
@@ -407,7 +410,9 @@ public class FileList : FileRows {
         .filerows.theme-style columnview > header > button {
             margin: 0; padding: 3px 8px 3px 9px; min-height: 15px; min-width: 0; border-radius: 0; outline: none;
             border: none; border-bottom: 1px solid #d2d2d2; border-right: 1px solid #dcdcdc; transition: none;
-            background: linear-gradient(to bottom, #fafafa, #f0f0f0); box-shadow: none;
+            background: linear-gradient(to bottom, rgb(249.75,249.75,249.75),
+                rgb(247,247,247) 34%, rgb(246,246,246) 36%, rgb(239.75,239.75,239.75));
+            box-shadow: none;
             color: var(--fg-color, @text_color); line-height: normal; letter-spacing: 0;
         }
         .filerows.theme-style columnview > header > button:dir(rtl) { border-right: none; border-left: 1px solid #dcdcdc; }
@@ -420,10 +425,19 @@ public class FileList : FileRows {
         .filerows.theme-style columnview > header > button sort-indicator { opacity: 0; min-height: 0; }
         .filerows.theme-style.dark-scheme columnview > header > button {
             padding-top: 3px; padding-bottom: 2px; color: #dadada;
-            border-top: 1px solid #262626; border-bottom-color: #616161; border-right-color: #575757;
-            background: linear-gradient(to bottom, #404040, #494949); box-shadow: inset 0 -1px #505050;
+            border-top: 1px solid #4c4c4c; border-bottom-color: #616161; border-right-color: #575757;
+            background: linear-gradient(to bottom, rgb(64.5,64.5,64.5), rgb(67,67,67) 30%,
+                rgb(73.3,73.3,73.3));
+            box-shadow: inset 0 -1px #505050;
         }
         .filerows.theme-style.dark-scheme columnview > header > button:dir(rtl) { border-left-color: #575757; }
+        /* The header's own edges are a little lit */
+        .filerows.theme-style.dark-scheme columnview > header > button:first-child {
+            box-shadow: inset 0 -1px #505050, inset 1px 0 rgba(255,255,255,0.01);
+        }
+        .filerows.theme-style.dark-scheme columnview > header > button:last-child {
+            box-shadow: inset 0 -1px #505050, inset -1px 0 rgba(255,255,255,0.01);
+        }
         .filerows.theme-style.dark-scheme columnview > header > button sort-indicator {
             opacity: 1; min-height: 10px; color: #ffffff;
         }
@@ -459,6 +473,7 @@ public class FileList : FileRows {
         var last = true;
         for (int i = (int) columns.length - 1; i >= 0; i--) {
             var visible = columns[i].column.visible;
+            columns[i].hinted = !theme_style;
             columns[i].margin_start = theme_style ? 9 + 2 * room () : 3;
             columns[i].margin_end = theme_style ? 9 - 2 * room () : visible && last ? 15 : 3;
             last = last && !visible;
@@ -612,7 +627,7 @@ public class FileList : FileRows {
         base.css_changed (change);
         // The colour scheme may be another
         set_room ();
-        hint_text (this);
+        hint_text (this, !theme_style);
         remeasure ();
     }
 

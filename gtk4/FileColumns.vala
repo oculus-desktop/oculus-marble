@@ -193,6 +193,62 @@ public class FileColumns : Gtk.Widget, FileView {
         }
     }
 
+    private bool _name_tooltips = false;
+    public bool name_tooltips {
+        get { return _name_tooltips; }
+        set {
+            _name_tooltips = value;
+            for (uint i = 0; i < columns.length; i++) {
+                columns[i].name_tooltips = value;
+            }
+        }
+    }
+
+    private bool _renamable = true;
+    public bool renamable {
+        get { return _renamable; }
+        set {
+            _renamable = value;
+            for (uint i = 0; i < columns.length; i++) {
+                columns[i].renamable = value;
+            }
+        }
+    }
+
+    private bool _user_zoom = true;
+    public bool user_zoom {
+        get { return _user_zoom; }
+        set {
+            _user_zoom = value;
+            for (uint i = 0; i < columns.length; i++) {
+                columns[i].user_zoom = value;
+            }
+        }
+    }
+
+    private bool _blank_unselects = true;
+    public bool blank_unselects {
+        get { return _blank_unselects; }
+        set {
+            _blank_unselects = value;
+            for (uint i = 0; i < columns.length; i++) {
+                columns[i].blank_unselects = value;
+            }
+        }
+    }
+
+    private bool _row_is_item = false;
+    /** Whether a right click anywhere on a row is one on its item, beside the name too */
+    public bool row_is_item {
+        get { return _row_is_item; }
+        set {
+            _row_is_item = value;
+            for (uint i = 0; i < columns.length; i++) {
+                columns[i].row_is_item = value;
+            }
+        }
+    }
+
     private Pango.EllipsizeMode _name_ellipsize = Pango.EllipsizeMode.END;
     public Pango.EllipsizeMode name_ellipsize {
         get { return _name_ellipsize; }
@@ -471,6 +527,11 @@ public class FileColumns : Gtk.Widget, FileView {
         column.hover_marks = _hover_marks;
         column.theme_style = _theme_style;
         column.name_ellipsize = _name_ellipsize;
+        column.name_tooltips = _name_tooltips;
+        column.renamable = _renamable;
+        column.user_zoom = _user_zoom;
+        column.blank_unselects = _blank_unselects;
+        column.row_is_item = _row_is_item;
         column._icon_margin = _icon_margin;
         column._name_spacing = _name_spacing;
         column._folder_arrows = _folder_arrows;
@@ -548,6 +609,7 @@ public class FileColumns : Gtk.Widget, FileView {
         column.select_item (item);
         truncate (index + 1);
         push (item, items);
+        keep_keyed (column, columns[index + 1]);
         columns[index + 1].focus_view ();
         active = index + 1;
         folder_opened (item);
@@ -559,11 +621,19 @@ public class FileColumns : Gtk.Widget, FileView {
             return;
         }
         // The keyboard goes to the parent at once
+        keep_keyed (column, columns[index - 1]);
         columns[index - 1].focus_view ();
         active = index - 1;
         truncate (index);
         update_pane ();
         folder_opened (columns[index - 1].folder);
+    }
+
+    // The keys carry the look of their row from column to column
+    private static void keep_keyed (FileColumn from, FileColumn to) {
+        if (from.has_css_class ("keyed")) {
+            to.add_css_class ("keyed");
+        }
     }
 
     private void on_column_selection (FileColumn column) {

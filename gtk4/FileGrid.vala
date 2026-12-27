@@ -96,8 +96,22 @@ public class FileGrid : Gtk.Widget, FileView {
             } else {
                 remove_css_class ("theme-style");
             }
+            restyle ();
         }
     }
+
+    private bool _name_tooltips = false;
+    public bool name_tooltips {
+        get { return _name_tooltips; }
+        set {
+            _name_tooltips = value;
+            restyle ();
+        }
+    }
+
+    public bool renamable { get; set; default = true; }
+    public bool user_zoom { get; set; default = true; }
+    public bool blank_unselects { get; set; default = true; }
 
     private Pango.EllipsizeMode _name_ellipsize = Pango.EllipsizeMode.END;
     public Pango.EllipsizeMode name_ellipsize {
@@ -134,7 +148,7 @@ public class FileGrid : Gtk.Widget, FileView {
     }
 
     private void configure (FileCell cell) {
-        cell.set_common_options (_hover_marks, _name_ellipsize);
+        cell.set_common_options (_hover_marks, _name_ellipsize, _name_tooltips, !_theme_style);
         cell.set_grid_options (_compact, _name_lines);
     }
 
@@ -211,6 +225,8 @@ public class FileGrid : Gtk.Widget, FileView {
         filecell.drop-target .icon { filter: brightness(1.2); }
         /* As the desktop theme's grids: grey under the pointer and when selected, accented when it has the keyboard */
         filegrid.theme-style filecell { border-radius: 6px; }
+        /* The theme's grids have no line at an edge there is more beyond */
+        filegrid.theme-style scrolledwindow > undershoot { background: none; box-shadow: none; border: none; }
         filegrid.theme-style filecell:hover:not(.selected) {
             background-color: color-mix(in srgb, var(--fg-color, @text_color) 10%, transparent);
         }
@@ -218,9 +234,14 @@ public class FileGrid : Gtk.Widget, FileView {
         filegrid.theme-style:focus-within filecell.selected:not(.renaming) {
             background-color: color-mix(in srgb, var(--fg-color, @text_color) 13.7%, transparent);
         }
+        filegrid.theme-style.menu filecell.selected:not(.renaming):not(:backdrop),
         filegrid.theme-style:focus-within filecell.selected:not(.renaming):not(:backdrop) {
             color: var(--selected-fg-color, @selected_fg_color);
             background-color: color-mix(in srgb, var(--selected-fg-color, @selected_fg_color) 13.7%, transparent);
+        }
+        filegrid.theme-style.dark-scheme.menu filecell.selected:not(.renaming):not(:backdrop),
+        filegrid.theme-style.dark-scheme:focus-within filecell.selected:not(.renaming):not(:backdrop) {
+            background-color: color-mix(in srgb, var(--selected-fg-color, @selected_fg_color) 14%, transparent);
         }
     """;
 
@@ -455,7 +476,7 @@ public class FileGrid : Gtk.Widget, FileView {
 
     public void start_rename (uint position) {
         var cell = cell_at (position);
-        if (cell == null) {
+        if (cell == null || !renamable) {
             return;
         }
         select (position);
@@ -731,6 +752,7 @@ public class FileGrid : Gtk.Widget, FileView {
             editor.commit ();
         }
         grab_view ();
+        remove_css_class ("menu");
         if (position >= 0) {
             add_css_class ("pointed");
         } else {
@@ -742,7 +764,9 @@ public class FileGrid : Gtk.Widget, FileView {
 
         if (button == Gdk.BUTTON_SECONDARY) {
             if (position < 0) {
-                unselect_all ();
+                if (blank_unselects) {
+                    unselect_all ();
+                }
             } else if (!model.is_selected (position)) {
                 select (position);
             }
@@ -750,7 +774,7 @@ public class FileGrid : Gtk.Widget, FileView {
                 && Signal.has_handler_pending (this, Signal.lookup ("drag-requested", typeof (FileView)), 0, false)) {
                 menu_pending = true;
             } else {
-                context_menu_requested (position < 0 ? null : item_at (position), x, y);
+                ask_menu (position, x, y);
             }
         } else if (button == Gdk.BUTTON_MIDDLE) {
             if (hit == FileHit.NAME) {
@@ -782,11 +806,27 @@ public class FileGrid : Gtk.Widget, FileView {
         }
     }
 
+    // An item's menu may take the keyboard to a popover: the item stays accented while it is up, and until the view
+    // has the keyboard back or is pressed again
+    private void ask_menu (int position, double x, double y) {
+        if (position >= 0) {
+            add_css_class ("menu");
+        }
+        context_menu_requested (position < 0 ? null : item_at (position), x, y);
+    }
+
+    public override void state_flags_changed (Gtk.StateFlags previous) {
+        base.state_flags_changed (previous);
+        if ((get_state_flags () & Gtk.StateFlags.FOCUS_WITHIN) != 0 && (previous & Gtk.StateFlags.FOCUS_WITHIN) == 0) {
+            remove_css_class ("menu");
+        }
+    }
+
     /** A plain click acts on release, so that it can turn into a drag instead */
     internal void release (uint button, double x, double y) {
         if (button == Gdk.BUTTON_SECONDARY && menu_pending) {
             menu_pending = false;
-            context_menu_requested (item_at (press_position), x, y);
+            ask_menu (press_position, x, y);
             return;
         }
         if (button != Gdk.BUTTON_PRIMARY || press_done) {
@@ -919,7 +959,7 @@ public class FileGrid : Gtk.Widget, FileView {
         band_y = y + scrolled.vadjustment.value;
         pointer_x = x;
         pointer_y = y;
-        if (!toggles) {
+        if (!toggles && blank_unselects) {
             unselect_all ();
         }
     }
@@ -1005,7 +1045,7 @@ public class FileGrid : Gtk.Widget, FileView {
     }
 
     internal bool wheel (double dy, Gdk.ModifierType modifiers, Gdk.ScrollUnit unit) {
-        if (Gdk.ModifierType.CONTROL_MASK in modifiers) {
+        if (user_zoom && Gdk.ModifierType.CONTROL_MASK in modifiers) {
             if (dy < 0) {
                 zoom_in ();
             } else if (dy > 0) {
@@ -1043,6 +1083,9 @@ public class FileGrid : Gtk.Widget, FileView {
         var forward = get_direction () == Gtk.TextDirection.RTL ? -1 : 1;
 
         if (control) {
+            if (!user_zoom && is_zoom_key (keyval)) {
+                return false;
+            }
             switch (keyval) {
                 case Gdk.Key.plus:
                 case Gdk.Key.equal:
@@ -1123,6 +1166,9 @@ public class FileGrid : Gtk.Widget, FileView {
                 unselect_all ();
                 return true;
             case Gdk.Key.F2:
+                if (!renamable) {
+                    return false;
+                }
                 if (n > 0 && model.is_selected (current)) {
                     start_rename (current);
                 }
@@ -1155,8 +1201,7 @@ public class FileGrid : Gtk.Widget, FileView {
         if (cell != null) {
             cell.compute_bounds (this, out bounds);
         }
-        context_menu_requested (position < 0 ? null : item_at (position), bounds.origin.x + bounds.size.width / 2,
-                                bounds.origin.y + bounds.size.height / 2);
+        ask_menu (position, bounds.origin.x + bounds.size.width / 2, bounds.origin.y + bounds.size.height / 2);
     }
 
     /** As many rows as fit the view, going by the cursor's */

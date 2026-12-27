@@ -126,7 +126,11 @@ column separators), `hover_marks = false` (no check mark or brightening) and `na
 `FileGrid.compact` and `name_lines`; `FileList.show_expanders`, `set_column_width`, `icon_margin` and `name_spacing`;
 `FileColumns.column_width`, `folder_arrows`, `icon_margin`, `name_spacing` and `empty_text` ("" leaves an empty folder an
 ordinary column). `FileItem.get_note` is a dim second
-text, under the name in the grid and at the end of a row in columns (a list shows it with `add_column`).
+text, under the name in the grid and at the end of a row in columns (a list shows it with `add_column`). With
+`theme_style` names are drawn with the application's own text rendering, not on whole pixels. Also on all three:
+`name_tooltips`, and `renamable`, `user_zoom` and `blank_unselects`, which turn off in-place renaming, size changes by
+Ctrl and unselecting by a click on blank space; `FileList` and `FileColumns` have `row_is_item`, for a right click
+anywhere on a row to be one on its item.
 
 `-Dexamples=true` builds `tests/file-view-example`; `tests/file-view-shots.py` compares it pixel by
 pixel with a reference file manager (as a Granite 9 application; with `ELEMENTARY=1`, under the elementary stylesheet),

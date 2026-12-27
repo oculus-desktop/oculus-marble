@@ -1452,6 +1452,77 @@ private void test_columns_theme_options () {
     f.close ();
 }
 
+private void test_list_choices () {
+    var f = new ListFixture ();
+    assert_false (f.list.name_tooltips);
+    assert_false (f.list.row_is_item);
+    assert_true (f.list.renamable && f.list.user_zoom && f.list.blank_unselects);
+    assert_null (f.list.get_cell (0).tooltip_text);
+    f.list.name_tooltips = true;
+    spin ();
+    assert_cmpstr (f.list.get_cell (0).tooltip_text, CompareOperator.EQ, "folder a");
+
+    // Beside the name a right click is the folder's, until the row is the item
+    f.log = "";
+    f.click (0, 500, 19, 0, 3);
+    assert_true (f.log.contains ("menu -;"));
+    f.list.row_is_item = true;
+    f.log = "";
+    f.click (0, 500, 19, 0, 3);
+    assert_true (f.log.contains ("menu folder a;"));
+    assert_cmpstr (f.selected (), CompareOperator.EQ, "folder a,");
+
+    f.list.blank_unselects = false;
+    while (f.store.get_n_items () > 3) {
+        f.store.remove (3);
+    }
+    spin ();
+    f.click (0, 500);
+    f.click (0, 500, (int) f.list.row_height () * 20, 0, 1);
+    f.click (0, 500, (int) f.list.row_height () * 20, 0, 3);
+    assert_cmpstr (f.selected (), CompareOperator.EQ, "folder a,");
+
+    f.list.renamable = false;
+    f.list.rename_selected ();
+    assert_null (f.list.editor);
+    assert_false (f.list.key (Gdk.Key.F2, 0));
+    var level = f.list.zoom_level;
+    f.list.user_zoom = false;
+    assert_false (f.list.wheel (-1, Gdk.ModifierType.CONTROL_MASK));
+    assert_false (f.list.key (Gdk.Key.plus, Gdk.ModifierType.CONTROL_MASK));
+    assert_cmpint (f.list.zoom_level, CompareOperator.EQ, level);
+
+    // The row the keys are on is marked, until the pointer is used
+    assert_false (f.list.has_css_class ("keyed"));
+    f.list.key (Gdk.Key.Down, 0);
+    assert_true (f.list.has_css_class ("keyed"));
+    f.click (0, 500);
+    assert_false (f.list.has_css_class ("keyed"));
+    f.click (1, 500, 19, Gdk.ModifierType.CONTROL_MASK);
+    assert_true (f.list.has_css_class ("keyed"));
+    f.close ();
+}
+
+private void test_columns_choices () {
+    var f = new ColumnsFixture ();
+    f.columns.name_tooltips = true;
+    f.columns.renamable = false;
+    f.columns.user_zoom = false;
+    f.columns.blank_unselects = false;
+    f.columns.row_is_item = true;
+    f.key (Gdk.Key.Down);
+    f.key (Gdk.Key.Right);
+    assert_cmpuint (f.columns.columns.length, CompareOperator.EQ, 2);
+    foreach (uint i in new uint[] { 0, 1 }) {
+        var column = f.columns.columns[i];
+        assert_true (column.name_tooltips && !column.renamable && !column.user_zoom);
+        assert_true (!column.blank_unselects && column.row_is_item);
+    }
+    // The keys carry the mark into the column they go to
+    assert_true (f.columns.columns[1].has_css_class ("keyed"));
+    f.close ();
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     if (!Gtk.init_check ()) {
@@ -1498,6 +1569,8 @@ public int main (string[] args) {
     add_list ("rtl-and-states", (TestFixtureFunc) test_list_rtl_and_states);
     add_list ("disposal", (TestFixtureFunc) test_list_disposal);
     Test.add_func ("/list/theme-options", test_list_theme_options);
+    Test.add_func ("/list/choices", test_list_choices);
+    Test.add_func ("/columns/choices", test_columns_choices);
     Test.add_func ("/columns/theme-options", test_columns_theme_options);
     add_columns ("allocations", (TestFixtureFunc) test_columns_allocations);
     add_columns ("opening", (TestFixtureFunc) test_columns_opening);
