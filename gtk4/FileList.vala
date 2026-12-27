@@ -91,6 +91,21 @@ private class TextCell : Gtk.Widget {
         label.set_parent (this);
     }
 
+    public override void css_changed (Gtk.CssStyleChange change) {
+        base.css_changed (change);
+        hint_text (label);
+    }
+
+    public override void system_setting_changed (Gtk.SystemSetting setting) {
+        base.system_setting_changed (setting);
+        hint_text (label);
+    }
+
+    public override void map () {
+        hint_text (label);
+        base.map ();
+    }
+
     public override void dispose () {
         unbind ();
         if (label != null) {
@@ -192,6 +207,7 @@ private class ListColumn : GLib.Object {
         }
         longest = long.max (longest, length);
         int width;
+        hint_text (widget);
         widget.create_pango_layout (text).get_pixel_size (out width, null);
         widest = int.max (widest, width);
     }
@@ -473,6 +489,7 @@ public class FileList : FileRows {
 
     public override void css_changed (Gtk.CssStyleChange change) {
         base.css_changed (change);
+        hint_text (this);
         remeasure ();
     }
 

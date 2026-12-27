@@ -373,9 +373,21 @@ public class FileCell : Gtk.Widget {
     /** The room kept after a row's name; the column view keeps less than the list */
     internal int name_end = ROW_END;
 
+    // GTK lays its own options back on the text when a widget is rooted or a setting changes
+    public override void system_setting_changed (Gtk.SystemSetting setting) {
+        base.system_setting_changed (setting);
+        hint_text (label);
+    }
+
+    public override void map () {
+        hint_text (label);
+        base.map ();
+    }
+
     // Dimming goes towards a different grey on a dark theme, which a style sheet cannot tell by itself
     public override void css_changed (Gtk.CssStyleChange change) {
         base.css_changed (change);
+        hint_text (label);
         var text = get_color ();
         var night = text.red + text.green + text.blue > 1.5f;
         if (night != has_css_class ("night")) {

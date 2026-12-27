@@ -108,6 +108,27 @@ internal void follow_scheme (Gtk.Widget widget) {
     }
 }
 
+/**
+ * Lays the text of a widget out on whole pixels, with hinted metrics, whatever the application's font rendering: the
+ * sizes of the views are measured in such text, and unhinted text is a little wider and lower
+ */
+internal void hint_text (Gtk.Widget widget) {
+    var context = widget.get_pango_context ();
+    unowned Cairo.FontOptions? current = Pango.cairo_context_get_font_options (context);
+    if (current != null && current.get_hint_metrics () == Cairo.HintMetrics.ON && context.get_round_glyph_positions ()) {
+        return;
+    }
+    var options = new Cairo.FontOptions ();
+    if (current != null) {
+        options.merge (current);
+    }
+    options.set_hint_metrics (Cairo.HintMetrics.ON);
+    Pango.cairo_context_set_font_options (context, options);
+    context.set_round_glyph_positions (true);
+    context.changed ();
+    widget.queue_resize ();
+}
+
 /** The rubberband, drawn by the theme */
 private class Rubberband : Gtk.Widget {
     class construct {

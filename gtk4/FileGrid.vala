@@ -130,7 +130,8 @@ public class FileGrid : Gtk.Widget, FileView {
         }
         filecell { border-radius: 0.25rem; color: var(--fg-color, @text_color); }
         filegrid filecell.selected { background-color: color-mix(in srgb, var(--fg-color, @text_color) 15%, transparent); }
-        filegrid:focus-within filecell.selected:not(.renaming) {
+        /* A selection made with the pointer on an item stays grey until the keys or the band take over */
+        filegrid:focus-within:not(.pointed) filecell.selected:not(.renaming) {
             background-color: var(--selected-bg-color, @selected_bg_color);
         }
         filecell .helper { opacity: 0; }
@@ -646,6 +647,11 @@ public class FileGrid : Gtk.Widget, FileView {
             editor.commit ();
         }
         grab_view ();
+        if (position >= 0) {
+            add_css_class ("pointed");
+        } else {
+            remove_css_class ("pointed");
+        }
 
         var control = Gdk.ModifierType.CONTROL_MASK in modifiers;
         var shift = Gdk.ModifierType.SHIFT_MASK in modifiers;
@@ -932,6 +938,10 @@ public class FileGrid : Gtk.Widget, FileView {
     // The keyboard
 
     internal bool on_key (uint keyval, uint keycode, Gdk.ModifierType modifiers) {
+        // A modifier held for the next click is not a use of the keys
+        if (keyval < Gdk.Key.Shift_L || keyval > Gdk.Key.Hyper_R) {
+            remove_css_class ("pointed");
+        }
         // Keys in the rename field are its own
         for (uint i = 0; i < cells.length; i++) {
             if (cells[i].has_css_class ("renaming")) {

@@ -867,6 +867,9 @@ private string date_of (Marble.FileItem item) {
 
 private int text_width (Gtk.Widget widget, string text) {
     int width;
+    // As the list lays its text out
+    widget.get_pango_context ().set_round_glyph_positions (true);
+    widget.get_pango_context ().changed ();
     widget.create_pango_layout (text).get_pixel_size (out width, null);
     return width;
 }
