@@ -160,6 +160,19 @@ if get_option('granite').contains('9')
     test('brand', brand_test)
 endif
 
+# Flat windows; needs a display
+if get_option('granite').contains('9')
+    flat_test = executable(
+        'flat-test',
+        'FlatTest.vala',
+        dependencies: [marble9_dep],
+        vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1',
+                    '--vapidir', meson.project_build_root() / 'gtk4', '--pkg', 'marble-9'],
+    )
+    test('flat-9', find_program('bash'), args: [files('ask-legacy-test.sh'), flat_test,
+         meson.current_source_dir(), meson.project_build_root() / 'core', meson.project_build_root() / 'gtk4'], timeout: 90)
+endif
+
 # Each widget vapi brings the packages it refers to
 foreach major : get_option('granite')
     test('vapi-deps-' + major, find_program('bash'), args: [files('vapi-deps-test.sh'), find_program('valac'), major,

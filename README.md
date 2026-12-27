@@ -9,10 +9,19 @@ package per Granite major, and a toolkit-free part under all of them.
 | `core/Contractor.vala` (`Marble.Contractor`): the system's actions on files, with their submenus (Photos) | `oculus-marble-core` | built, tested |
 | `widgets/` the Ask panel source, shared by both builds | | |
 | `gtk4/SourceList.vala` (`Marble.SourceList`): elementary's source list for app sidebars (Code, Mail) | `oculus-marble7`, `oculus-marble9` | built, tested |
+| `gtk4/Flat.vala` (`Marble.FlatPage`, `FlatSidebar`, `FlatLayout`, `Marble.Flat`): flat windows that themes can make glass | `oculus-marble7`, `oculus-marble9` | built, tested |
 | `gtk4/SettingsView.vala` (`Marble.SettingsView`): settings pages with tabs and search (Oculus Web) | `oculus-marble7`, `oculus-marble9` | built, tested |
 | `gtk4/` widgets for Granite 9 (GTK 4) | `oculus-marble9` | built, checked off-screen |
 | `gtk3/` widgets for Granite 6 (GTK 3: Files) | `oculus-marble6` | built, checked off-screen |
 | `gtk4/` widgets for Granite 7 (GTK 4: Terminal, Code) | `oculus-marble7` | built |
+
+## Flat windows
+
+A window with no header bar of its own is built from `Marble.FlatPage` (append its header bar, then what it shows),
+`Marble.FlatSidebar`, or `Marble.FlatLayout` for the two side by side. A layout of your own is marked with
+`Marble.Flat.page ()` and `Marble.Flat.sidebar ()`. Under Watson they look like plain boxes. Under Stained Glass the whole
+window becomes glass, with no code in the app: it is never given the `glass`, `background` or `glass-pane` classes by
+hand. A window with a part that is none of these is left solid. New apps with a flat design use these.
 
 ## The client
 

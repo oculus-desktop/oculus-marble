@@ -37,6 +37,8 @@ foreach major : get_option('granite')
             files('SourceList.vala', 'SettingsView.vala', 'StackSwitcher.vala'),
             # The coloured header bar of an app's brand
             files('Brand.vala', 'HeaderContrast.vala', 'contrast-wayland.c', 'contrast.vapi'),
+            # Flat windows: a page and its header bar as one surface, beside a sidebar or not
+            files('Flat.vala'),
             contrast_protocol,
             dependencies: gtk4_deps,
             vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1', '--define', 'GTK4'],
