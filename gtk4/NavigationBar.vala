@@ -13,6 +13,7 @@ namespace Marble {
 public class NavigationBar : Gtk.Widget {
     public const int HEIGHT = 27;
     public const int FLAT_HEIGHT = 32;
+    private const int HEADER_HEIGHT = 40;
     public const int MINIMUM_WIDTH = 254;
     /** Up to here the bar is as wide as the room it has */
     public const int TIGHTENING_WIDTH = 560;
@@ -74,6 +75,11 @@ public class NavigationBar : Gtk.Widget {
     public bool progress_line { get; set; default = false; }
     /** A click on the header bar the bar is in, outside the field, leaves editing on */
     public bool keep_editing_on_header_click { get; set; default = false; }
+    /**
+     * The height of the header bar the bar is put in, with the bar centred in it; a header with taller things in it is
+     * as tall as they make it. 40 is the shared design's. 0 leaves the header as its theme has it
+     */
+    public int header_height { get; set; default = HEADER_HEIGHT; }
     public string placeholder { get; set; default = ""; }
     public string search_placeholder { get; set; default = ""; }
     public bool editing { get; private set; default = false; }
@@ -245,6 +251,7 @@ public class NavigationBar : Gtk.Widget {
     private uint fit_idle = 0;
     private WeakRef previous_focus;
     private Gtk.Root? watched_root = null;
+    private string? header_style = null;
     private Gtk.GestureClick? outside = null;
 
     class construct {
@@ -304,7 +311,7 @@ public class NavigationBar : Gtk.Widget {
         navigationbar .nav-end:dir(ltr), navigationbar .nav-start:dir(rtl) { border-radius: 0 3px 3px 0; }
         navigationbar button.nav-part:disabled { color: #c9c9c9; }
         navigationbar button.nav-part:disabled > image { opacity: 1; filter: none; }
-        navigationbar button.nav-part:active {
+        navigationbar button.nav-part:active, navigationbar button.nav-part:checked {
             margin: 0; transform: none; outline: none; background: #eeeeee; background-clip: padding-box; border-color: #bebebe;
             box-shadow: inset 0 1px #d8d8d8, inset 0 -1px #e3e3e3, inset 1px 0 #e3e3e3, inset -1px 0 #e3e3e3,
                         0 1px #fbfbfb;
@@ -372,7 +379,7 @@ public class NavigationBar : Gtk.Widget {
         navigationbar.night .nav-field button { color: #ffffff; }
         navigationbar.night .nav-dim { color: #a2a2a2; }
         navigationbar.night button.nav-part:disabled { color: #666666; }
-        navigationbar.night button.nav-part:active {
+        navigationbar.night button.nav-part:active, navigationbar.night button.nav-part:checked {
             background: #2b2b2b; background-clip: padding-box; border-color: #1e1e1e;
             box-shadow: inset 0 1px #272727, inset 0 -1px #292929, inset 1px 0 #292929, inset -1px 0 #292929,
                         0 1px #3f3f3f;
@@ -477,7 +484,8 @@ public class NavigationBar : Gtk.Widget {
             color: #333333; filter: opacity(0.5); background-image: none;
         }
         navigationbar.nav-flat.night:backdrop .nav-field button:backdrop { color: #ffffff; }
-        navigationbar.nav-flat button.nav-part:active, navigationbar.nav-flat menubutton.nav-part > button:checked {
+        navigationbar.nav-flat button.nav-part:active, navigationbar.nav-flat menubutton.nav-part > button:checked,
+        navigationbar.nav-flat button.nav-part:checked {
             background: #fafafa; background-clip: padding-box; border-color: #c8c8c8;
             box-shadow: 0 1px rgba(0, 0, 0, 0.012), inset 0 1px 1px rgba(0, 0, 0, 0.05),
                         inset 0 0 1px 1px rgba(0, 0, 0, 0.05);
@@ -554,7 +562,8 @@ public class NavigationBar : Gtk.Widget {
             background: linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, rgba(255, 255, 255, 0.014) 1px);
         }
         navigationbar.nav-flat.night button.nav-part:active,
-        navigationbar.nav-flat.night menubutton.nav-part > button:checked {
+        navigationbar.nav-flat.night menubutton.nav-part > button:checked,
+        navigationbar.nav-flat.night button.nav-part:checked {
             background: #333333; background-clip: padding-box; border-color: #242424;
             box-shadow: 0 1px rgba(255, 255, 255, 0.055), inset 0 1px 1px rgba(0, 0, 0, 0.05),
                         inset 0 0 1px 1px rgba(0, 0, 0, 0.05);
@@ -674,6 +683,7 @@ public class NavigationBar : Gtk.Widget {
 
         notify["placeholder"].connect (update);
         notify["root"].connect (on_root_changed);
+        notify["header-height"].connect (on_root_changed);
         notify["keep-buttons-while-editing"].connect (update);
         notify["fill-header"].connect (on_fill_header);
         notify["flat"].connect (on_flat);
@@ -734,6 +744,7 @@ public class NavigationBar : Gtk.Widget {
 
     public override void dispose () {
         unwatch ();
+        unwatch_clicks ();
         if (fit_idle != 0) {
             Source.remove (fit_idle);
             fit_idle = 0;
@@ -751,11 +762,40 @@ public class NavigationBar : Gtk.Widget {
         base.dispose ();
     }
 
+    private static GenericSet<string>? header_styles = null;
+
+    // The class that gives a header a height; the style sheet has the shared design's, others are written when asked for
+    private static string style_for_header (int height) {
+        if (height == HEADER_HEIGHT) {
+            return "navigation-header";
+        }
+        var name = "navigation-header-%d".printf (height);
+        if (header_styles == null) {
+            header_styles = new GenericSet<string> (str_hash, str_equal);
+        }
+        var display = Gdk.Display.get_default ();
+        if (display != null && !header_styles.contains (name)) {
+            header_styles.add (name);
+            var css = new Gtk.CssProvider ();
+            css.load_from_string (("headerbar.%s, headerbar.%s > windowhandle > box "
+                                   + "{ min-height: %dpx; padding-top: 0; padding-bottom: 0; }").printf (name, name, height));
+            Gtk.StyleContext.add_provider_for_display (display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+        }
+        return name;
+    }
+
     // The header bar the bar is put in gives it its 6 px above and below
     private void on_root_changed () {
         var header = get_ancestor (typeof (Gtk.HeaderBar));
         if (header != null) {
-            header.add_css_class ("navigation-header");
+            if (header_style != null) {
+                header.remove_css_class (header_style);
+                header_style = null;
+            }
+            if (header_height > 0) {
+                header_style = style_for_header (header_height);
+                header.add_css_class (header_style);
+            }
         }
         centre_in_header ();
     }
@@ -771,6 +811,7 @@ public class NavigationBar : Gtk.Widget {
 
     public override void unroot () {
         unwatch ();
+        unwatch_clicks ();
         base.unroot ();
     }
 
@@ -991,9 +1032,11 @@ public class NavigationBar : Gtk.Widget {
         }
         watched_root = get_root ();
         ((GLib.Object) watched_root).notify["focus-widget"].connect (on_focus_moved);
-        outside = new Gtk.GestureClick () { button = 0, propagation_phase = Gtk.PropagationPhase.CAPTURE };
-        outside.pressed.connect (on_window_press);
-        ((Gtk.Widget) watched_root).add_controller (outside);
+        if (outside == null) {
+            outside = new Gtk.GestureClick () { button = 0, propagation_phase = Gtk.PropagationPhase.CAPTURE };
+            outside.pressed.connect (on_window_press);
+            ((Gtk.Widget) watched_root).add_controller (outside);
+        }
     }
 
     private void unwatch () {
@@ -1001,9 +1044,22 @@ public class NavigationBar : Gtk.Widget {
             return;
         }
         ((GLib.Object) watched_root).notify["focus-widget"].disconnect (on_focus_moved);
-        ((Gtk.Widget) watched_root).remove_controller (outside);
-        outside = null;
         watched_root = null;
+    }
+
+    // The window keeps the click watch until the bar leaves it, and not just while editing: a window that loses a
+    // controller while it is handing a press round loses the press with it, and a click that ends the editing would do
+    // nothing else
+    private void unwatch_clicks () {
+        if (outside == null) {
+            return;
+        }
+        var root = outside.get_widget ();
+        outside.pressed.disconnect (on_window_press);
+        if (root != null) {
+            root.remove_controller (outside);
+        }
+        outside = null;
     }
 
     private void on_focus_moved () {
@@ -1014,7 +1070,9 @@ public class NavigationBar : Gtk.Widget {
     }
 
     private void on_window_press (Gtk.GestureClick gesture, int n_press, double x, double y) {
-        click_elsewhere (((Gtk.Widget) watched_root).pick (x, y, Gtk.PickFlags.DEFAULT));
+        if (editing) {
+            click_elsewhere (gesture.get_widget ().pick (x, y, Gtk.PickFlags.DEFAULT));
+        }
     }
 
     internal void click_elsewhere (Gtk.Widget? target) {

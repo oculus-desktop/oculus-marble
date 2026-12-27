@@ -53,6 +53,16 @@ public interface FileView : Gtk.Widget {
     public signal bool dropped (FileItem? item, Value value, Gdk.DragAction offered, double x, double y,
                                 Gdk.ModifierType state);
 
+    /** Whether the hovered and selected items offer a check mark and a hovered icon brightens */
+    public abstract bool hover_marks { get; set; }
+    /**
+     * Draws the selection, and a list's headers and a column view's separators, as the desktop theme draws its own
+     * lists and grids, in place of a file manager's look
+     */
+    public abstract bool theme_style { get; set; }
+    /** Where a name too long for its room is cut */
+    public abstract Pango.EllipsizeMode name_ellipsize { get; set; }
+
     /**
      * Whether one click on a folder's icon or name opens it (the default). When off, that click selects, and two open.
      */

@@ -27,7 +27,7 @@ public class FileGrid : Gtk.Widget, FileView {
                 return;
             }
             _zoom_level = level;
-            metrics = FileMetrics.for_level (level);
+            metrics = metrics_for (level);
             for (uint i = 0; i < cells.length; i++) {
                 cells[i].set_zoom_level (level);
             }
@@ -77,6 +77,74 @@ public class FileGrid : Gtk.Widget, FileView {
 
     public bool single_click_open { get; set; default = true; }
 
+    private bool _hover_marks = true;
+    public bool hover_marks {
+        get { return _hover_marks; }
+        set {
+            _hover_marks = value;
+            restyle ();
+        }
+    }
+
+    private bool _theme_style = false;
+    public bool theme_style {
+        get { return _theme_style; }
+        set {
+            _theme_style = value;
+            if (value) {
+                add_css_class ("theme-style");
+            } else {
+                remove_css_class ("theme-style");
+            }
+        }
+    }
+
+    private Pango.EllipsizeMode _name_ellipsize = Pango.EllipsizeMode.END;
+    public Pango.EllipsizeMode name_ellipsize {
+        get { return _name_ellipsize; }
+        set {
+            _name_ellipsize = value;
+            restyle ();
+        }
+    }
+
+    private int _name_lines = 5;
+    /** The most lines a name takes */
+    public int name_lines {
+        get { return _name_lines; }
+        set {
+            _name_lines = int.max (1, value);
+            restyle ();
+        }
+    }
+
+    private bool _compact = false;
+    /** Cells little wider than their icons, spaced as the desktop theme's grids are */
+    public bool compact {
+        get { return _compact; }
+        set {
+            _compact = value;
+            metrics = metrics_for (_zoom_level);
+            restyle ();
+        }
+    }
+
+    private FileMetrics metrics_for (int level) {
+        return _compact ? FileMetrics.compact_for_level (level) : FileMetrics.for_level (level);
+    }
+
+    private void configure (FileCell cell) {
+        cell.set_common_options (_hover_marks, _name_ellipsize);
+        cell.set_grid_options (_compact, _name_lines);
+    }
+
+    private void restyle () {
+        for (uint i = 0; i < cells.length; i++) {
+            configure (cells[i]);
+        }
+        queue_resize ();
+    }
+
     class construct {
         set_css_name ("filegrid");
     }
@@ -98,6 +166,7 @@ public class FileGrid : Gtk.Widget, FileView {
         @define-color base_color @view_bg_color;
         @define-color text_color @view_fg_color;
         @define-color selected_bg_color alpha(@accent_bg_color, 0.25);
+        @define-color selected_fg_color @view_fg_color;
     """;
 
     // Colours are Granite's (its custom properties), or else the theme's named colours. Everything that could move a
@@ -140,6 +209,19 @@ public class FileGrid : Gtk.Widget, FileView {
         filecell.drop-target:not(.selected) .helper { opacity: 1; filter: grayscale(1) brightness(1.35); }
         filecell:hover .icon,
         filecell.drop-target .icon { filter: brightness(1.2); }
+        /* As the desktop theme's grids: grey under the pointer and when selected, accented when it has the keyboard */
+        filegrid.theme-style filecell { border-radius: 6px; }
+        filegrid.theme-style filecell:hover:not(.selected) {
+            background-color: color-mix(in srgb, var(--fg-color, @text_color) 10%, transparent);
+        }
+        filegrid.theme-style filecell.selected,
+        filegrid.theme-style:focus-within filecell.selected:not(.renaming) {
+            background-color: color-mix(in srgb, var(--fg-color, @text_color) 13.7%, transparent);
+        }
+        filegrid.theme-style:focus-within filecell.selected:not(.renaming):not(:backdrop) {
+            color: var(--selected-fg-color, @selected_fg_color);
+            background-color: color-mix(in srgb, var(--selected-fg-color, @selected_fg_color) 13.7%, transparent);
+        }
     """;
 
     public FileGrid (Gtk.SelectionModel model) {
@@ -465,6 +547,7 @@ public class FileGrid : Gtk.Widget, FileView {
         var list_item = (Gtk.ListItem) object;
         var cell = new FileCell ();
         cell.set_zoom_level (_zoom_level);
+        configure (cell);
         list_item.child = cell;
         // Pointer and keyboard are handled here, not by the list
         list_item.selectable = false;
@@ -476,6 +559,7 @@ public class FileGrid : Gtk.Widget, FileView {
     private void on_bind (Object object) {
         var list_item = (Gtk.ListItem) object;
         var cell = (FileCell) list_item.child;
+        configure (cell);
         cell.bind ((FileItem) list_item.item);
         cell.selected = list_item.selected;
         list_items[cell] = list_item;
@@ -513,8 +597,8 @@ public class FileGrid : Gtk.Widget, FileView {
     private void set_margins (FileCell cell, uint position) {
         var n = model.get_n_items ();
         var last_row = n == 0 ? 0 : (n - 1) / columns * columns;
-        var top = position < columns ? FileMetrics.MARGIN : 0;
-        var bottom = position >= last_row ? FileMetrics.MARGIN : metrics.gap;
+        var top = position < columns ? metrics.margin : 0;
+        var bottom = position >= last_row ? metrics.margin : metrics.gap;
         if (cell.margin_top != top) {
             cell.margin_top = top;
         }
@@ -545,13 +629,13 @@ public class FileGrid : Gtk.Widget, FileView {
     public override void measure (Gtk.Orientation orientation, int for_size, out int minimum, out int natural,
                                   out int minimum_baseline, out int natural_baseline) {
         minimum_baseline = natural_baseline = -1;
-        minimum = metrics.cell + 2 * FileMetrics.MARGIN;
+        minimum = metrics.cell + 2 * metrics.margin;
         natural = orientation == Gtk.Orientation.HORIZONTAL ? 808 : 600;
     }
 
     public override void size_allocate (int width, int height, int baseline) {
         var pitch = metrics.cell + metrics.gap;
-        columns = (uint) int.max (1, (width - 2 * FileMetrics.MARGIN + metrics.gap) / pitch);
+        columns = (uint) int.max (1, (width - 2 * metrics.margin + metrics.gap) / pitch);
         if (columns > grid.max_columns) {
             grid.max_columns = columns;
             grid.min_columns = columns;
@@ -565,7 +649,7 @@ public class FileGrid : Gtk.Widget, FileView {
 
         // The list shares its width among the columns, so it is made exactly as wide as they are
         var span = (int) columns * pitch;
-        var x = get_direction () == Gtk.TextDirection.RTL ? width - FileMetrics.MARGIN - span : FileMetrics.MARGIN;
+        var x = get_direction () == Gtk.TextDirection.RTL ? width - metrics.margin - span : metrics.margin;
         scrolled.measure (Gtk.Orientation.HORIZONTAL, -1, null, null, null, null);
         scrolled.allocate_size ({ x, 0, span, height }, -1);
 

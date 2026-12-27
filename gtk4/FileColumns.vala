@@ -32,6 +32,7 @@ internal class FileColumn : FileRows {
     public FileColumn (FileItem? folder, GLib.ListModel items, Gtk.Sorter sorter) {
         Object ();
         this.folder = folder;
+        row_notes = true;
         var factory = new Gtk.SignalListItemFactory ();
         factory.setup.connect (on_setup);
         factory.bind.connect (on_bind);
@@ -165,6 +166,96 @@ public class FileColumns : Gtk.Widget, FileView {
     /** The selection of a column changed; folder is that column's, null for the root's */
     public signal void selection_changed (FileItem? folder);
 
+    private bool _hover_marks = true;
+    public bool hover_marks {
+        get { return _hover_marks; }
+        set {
+            _hover_marks = value;
+            for (uint i = 0; i < columns.length; i++) {
+                columns[i].hover_marks = value;
+            }
+        }
+    }
+
+    private bool _theme_style = false;
+    public bool theme_style {
+        get { return _theme_style; }
+        set {
+            _theme_style = value;
+            if (value) {
+                add_css_class ("theme-style");
+            } else {
+                remove_css_class ("theme-style");
+            }
+            for (uint i = 0; i < columns.length; i++) {
+                columns[i].theme_style = value;
+            }
+        }
+    }
+
+    private Pango.EllipsizeMode _name_ellipsize = Pango.EllipsizeMode.END;
+    public Pango.EllipsizeMode name_ellipsize {
+        get { return _name_ellipsize; }
+        set {
+            _name_ellipsize = value;
+            for (uint i = 0; i < columns.length; i++) {
+                columns[i].name_ellipsize = value;
+            }
+        }
+    }
+
+    private int _column_width = 276;
+    /** How wide a column is made; the user may drag one wider or narrower */
+    public int column_width {
+        get { return _column_width; }
+        set {
+            _column_width = int.max (MIN_WIDTH, value);
+            for (uint i = 0; i < columns.length; i++) {
+                columns[i].width = _column_width;
+            }
+            strip.queue_resize ();
+        }
+    }
+
+    private bool _folder_arrows = false;
+    /** An arrow at the end of each folder's row */
+    public bool folder_arrows {
+        get { return _folder_arrows; }
+        set {
+            _folder_arrows = value;
+            for (uint i = 0; i < columns.length; i++) {
+                columns[i]._folder_arrows = value;
+                columns[i].restyle ();
+            }
+        }
+    }
+
+    private int _icon_margin = 6;
+    /** From the start of a row to its icon */
+    public int icon_margin {
+        get { return _icon_margin; }
+        set {
+            _icon_margin = int.max (0, value);
+            for (uint i = 0; i < columns.length; i++) {
+                columns[i]._icon_margin = _icon_margin;
+                columns[i].restyle ();
+            }
+        }
+    }
+
+    private int _name_spacing = -1;
+    /** From a row's icon to its name; -1 for what goes with the icon's size */
+    public int name_spacing {
+        get { return _name_spacing; }
+        set {
+            _name_spacing = value;
+            for (uint i = 0; i < columns.length; i++) {
+                columns[i]._name_spacing = value;
+                columns[i].restyle ();
+            }
+        }
+    }
+
     private bool _single_click_open = true;
     public bool single_click_open {
         get { return _single_click_open; }
@@ -176,7 +267,10 @@ public class FileColumns : Gtk.Widget, FileView {
         }
     }
 
-    /** Shown in place of the column of a folder that has nothing in it */
+    /**
+     * Shown in place of the column of a folder that has nothing in it, over all the room that is left; "" leaves such a
+     * folder an ordinary column with nothing in it
+     */
     public string empty_text { get; set; default = "This folder is empty"; }
 
     private FileChildrenFunc children;
@@ -226,7 +320,7 @@ public class FileColumns : Gtk.Widget, FileView {
         }
         filecolumns { background-color: var(--bg-level-2, @theme_bg_color); }
         filecolumns viewport { background: none; }
-        filecolumns separator {
+        filecolumns:not(.theme-style) separator {
             min-width: 1px; margin: 0; padding: 0;
             background: color-mix(in srgb, black 29%, var(--bg-level-1, @base_color));
         }
@@ -234,7 +328,8 @@ public class FileColumns : Gtk.Widget, FileView {
             background-color: var(--bg-level-1, @base_color); font-size: 16pt; font-weight: 300;
         }
         filecolumns.dark-scheme { background-color: #333333; }
-        filecolumns.dark-scheme separator { background: #151515; }
+        filecolumns.dark-scheme:not(.theme-style) separator { background: #151515; }
+        filecolumns.theme-style.dark-scheme { background-color: #3a3a3a; }
         filecolumns.dark-scheme label.empty { background-color: #3a3a3a; }
         /* The sideways indicator is a thin line over what is shown, thicker under the pointer to be taken hold of */
         filecolumns > scrolledwindow > scrollbar.horizontal,
@@ -372,6 +467,13 @@ public class FileColumns : Gtk.Widget, FileView {
     private void push (FileItem? folder, GLib.ListModel items) {
         var column = new FileColumn (folder, items, order);
         column.zoom_level = _zoom_level;
+        column.width = _column_width;
+        column.hover_marks = _hover_marks;
+        column.theme_style = _theme_style;
+        column.name_ellipsize = _name_ellipsize;
+        column._icon_margin = _icon_margin;
+        column._name_spacing = _name_spacing;
+        column._folder_arrows = _folder_arrows;
         column.single_click_open = _single_click_open;
         column.set_drop_types (drop_types);
         column.activated.connect (on_activated);
@@ -552,7 +654,17 @@ public class FileColumns : Gtk.Widget, FileView {
     // Layout
 
     private bool is_empty (uint index) {
-        return index + 1 == columns.length && columns[index].model.get_n_items () == 0;
+        return empty_text != "" && index + 1 == columns.length && columns[index].model.get_n_items () == 0;
+    }
+
+    // One pixel in the file manager's look; the theme's own may take more
+    private int line_width (Gtk.Widget separator) {
+        if (!_theme_style) {
+            return 1;
+        }
+        int natural;
+        separator.measure (Gtk.Orientation.HORIZONTAL, -1, null, out natural, null, null);
+        return int.max (1, natural);
     }
 
     private int pane_size () {
@@ -567,7 +679,7 @@ public class FileColumns : Gtk.Widget, FileView {
         }
         var total = 0;
         for (uint i = 0; i < columns.length; i++) {
-            total += is_empty (i) ? columns[i].width : columns[i].width + 1;
+            total += is_empty (i) ? columns[i].width : columns[i].width + line_width (separators[i]);
         }
         return pane != null ? total + pane_size () : total;
     }
@@ -590,9 +702,9 @@ public class FileColumns : Gtk.Widget, FileView {
                 nothing = true;
                 put (empty, x, size, width, height);
             } else {
-                put (separators[i], x + size, 1, width, height);
+                put (separators[i], x + size, line_width (separators[i]), width, height);
             }
-            x += size + (alone ? 0 : 1);
+            x += size + (alone ? 0 : line_width (separators[i]));
         }
         empty.set_child_visible (nothing);
         if (pane != null) {

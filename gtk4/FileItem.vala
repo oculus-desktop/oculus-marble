@@ -62,6 +62,11 @@ public interface FileItem : GLib.Object {
         color = {};
         return false;
     }
+
+    /** A second, dimmer text: under the name in a grid, at the end of a row in columns. Null for none */
+    public virtual string? get_note () {
+        return null;
+    }
 }
 
 }

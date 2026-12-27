@@ -119,7 +119,16 @@ same two (zoom 0 to 3), shows the app's widget for one selected file (`set_previ
 app (`set_root`, on `activated` for a folder). Showing hidden files, menus and everything that touches files is the app's.
 Geometry does not follow the theme: theme spacing is set to nothing, and only colours and control looks come from
 Granite. Give text functions and sorters that do not hold the view's owner, or drop the view's model when closing, as with
-any reference cycle. `-Dexamples=true` builds `tests/file-view-example`; `tests/file-view-shots.py` compares it pixel by
+any reference cycle.
+
+An application that keeps the desktop theme's own lists and grids sets `theme_style` (theme selection, list headers,
+column separators), `hover_marks = false` (no check mark or brightening) and `name_ellipsize` on any of the three;
+`FileGrid.compact` and `name_lines`; `FileList.show_expanders`, `set_column_width`, `icon_margin` and `name_spacing`;
+`FileColumns.column_width`, `folder_arrows`, `icon_margin`, `name_spacing` and `empty_text` ("" leaves an empty folder an
+ordinary column). `FileItem.get_note` is a dim second
+text, under the name in the grid and at the end of a row in columns (a list shows it with `add_column`).
+
+`-Dexamples=true` builds `tests/file-view-example`; `tests/file-view-shots.py` compares it pixel by
 pixel with a reference file manager (as a Granite 9 application; with `ELEMENTARY=1`, under the elementary stylesheet),
 and `meson test --benchmark` times the views.
 
@@ -135,7 +144,9 @@ the address; `keep_buttons_while_editing` and `select_all_on_click = false` give
 For a browser: `flat` gives its even colours, 32 px height and popover frame, all the room about the header's centre,
 and a clear icon that leaves the suggestions as they are (without `text_edited`); `progress_line` a thin line along the bottom. `left_widget` puts the app's own widget in the left button's place, `action_button` is the right button (an
 action name on it decides its sensitivity), and `text_field` is the `Gtk.Text` edited, with `composing` while an input
-method is at work. `return_pressed` comes before Return ends editing, `resume_editing` brings back the last text and
+method is at work. `header_height` (40) is what the bar's header bar is given, the bar centred in it: an application
+with its own header height sets that, again when the colour scheme changes it, or 0 to leave the header to the theme.
+`Breadcrumbs.focus_crumbs` lets Tab and the arrows reach the crumbs. `return_pressed` comes before Return ends editing, `resume_editing` brings back the last text and
 caret, and `keep_editing_on_header_click` leaves editing on. A button as `content` reads as plain text; suggestions may
 be a list box, list view or grid view. In an `Adw.HeaderBar` the bar sets strict centring.
 

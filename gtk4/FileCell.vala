@@ -16,6 +16,10 @@ internal struct FileMetrics {
     /** Space below the last line of the name */
     public int bottom;
     public int helper;
+    /** Around the grid's cells */
+    public int margin;
+    /** From a cell's top to its icon */
+    public int icon_y;
 
     public const int LEVELS = 6;
     public const int ICON_Y = 8;
@@ -32,8 +36,21 @@ internal struct FileMetrics {
         var i = level.clamp (0, LEVELS - 1);
         return {
             ICON[i], CELL[i], GAP[i], (CELL[i] - ICON[i]) / 2, WRAP[i], TEXT_Y[i], ONE_LINE[i] - TEXT_Y[i] - 15,
-            i == 0 ? 16 : 24
+            i == 0 ? 16 : 24, MARGIN, ICON_Y
         };
+    }
+
+    /** Cells little wider than their icons, the name close under it, as the desktop theme's grids are spaced */
+    public static FileMetrics compact_for_level (int level) {
+        var metrics = for_level (level);
+        metrics.cell = metrics.icon + 54;
+        metrics.gap = metrics.margin = 12;
+        metrics.icon_x = 27;
+        metrics.wrap = metrics.cell - 12;
+        metrics.icon_y = 6;
+        metrics.text_y = metrics.icon_y + metrics.icon + 3;
+        metrics.bottom = 6;
+        return metrics;
     }
 
     public int helper_x () {
@@ -42,7 +59,7 @@ internal struct FileMetrics {
 
     /** A row of a list or column view, for an icon size. There "icon_x" is from the cell's start */
     public static FileMetrics for_row (int icon) {
-        return { icon, 0, 0, 6, 0, 0, 0, icon >= 64 ? 24 : 16 };
+        return { icon, 0, 0, 6, 0, 0, 0, icon >= 64 ? 24 : 16, MARGIN, ICON_Y };
     }
 
     public Graphene.Rect helper_rect (bool rtl) {
@@ -53,12 +70,12 @@ internal struct FileMetrics {
     /** Where the n-th emblem from the bottom goes. Right to left is not a mirror image */
     public Graphene.Rect emblem_rect (int n, bool rtl) {
         var x = rtl ? int.max (icon_x - 12, 14) : int.min (icon_x + icon - 12, cell - 30);
-        return { { x, ICON_Y + icon - 14 - 16 * n }, { 16, 16 } };
+        return { { x, icon_y + icon - 14 - 16 * n }, { 16, 16 } };
     }
 
     /** The rename field of a cell `height` high */
     public Graphene.Rect editor_rect (int height) {
-        var top = ICON_Y + icon + 2;
+        var top = icon_y + icon + 2;
         return { { 6, top }, { cell - 12, int.max (0, height - 6 - top) } };
     }
 }
@@ -183,6 +200,22 @@ public class FileCell : Gtk.Widget {
     private GenericArray<Gtk.Image> emblems = new GenericArray<Gtk.Image> ();
     private Gtk.Widget? editor;
     private FileMetrics metrics = FileMetrics.for_level (1);
+    private Gtk.Label note = new Gtk.Label (null);
+    private Gtk.Image arrow = new Gtk.Image.from_icon_name ("pan-end-symbolic");
+    private bool marks = true;
+    /** Whether the item's note is shown */
+    private bool notes = true;
+    private bool arrows = false;
+    private bool compact = false;
+    private int level = 1;
+    private int icon_margin = 6;
+    private int name_spacing = -1;
+    /** Between the name and the note */
+    private const int NOTE_GAP = 3;
+    /** A row's arrow, and what is between it, the note and the name */
+    private const int ARROW = 16;
+    private const int ARROW_GAP = 9;
+    private const int ROW_NOTE_GAP = 8;
 
     class construct {
         set_css_name ("filecell");
@@ -198,6 +231,11 @@ public class FileCell : Gtk.Widget {
         filecell.file-cut .icon { opacity: 0.5; }
         filecell.file-unavailable .icon, filecell.file-unavailable:hover .icon { opacity: 0.3; filter: grayscale(1); }
         filecell.file-unavailable > label { opacity: 0.55; }
+        filecell.no-marks:hover:not(.drop-target) .icon { filter: none; }
+        filecell.no-marks.file-hidden:hover .icon { filter: contrast(0.5604) brightness(1.0706); }
+        filecell.no-marks.night.file-hidden:hover .icon { filter: contrast(0.885) brightness(0.678); }
+        filecell > label.note { opacity: 0.75; }
+        filecell > image.folder-arrow { -gtk-icon-size: 16px; }
     """;
 
     static construct {
@@ -228,8 +266,19 @@ public class FileCell : Gtk.Widget {
         helper.add_css_class ("helper");
         helper.can_target = false;
 
+        note.add_css_class ("note");
+        note.ellipsize = Pango.EllipsizeMode.END;
+        note.max_width_chars = 1;
+        note.visible = false;
+        arrow.add_css_class ("folder-arrow");
+        arrow.pixel_size = ARROW;
+        arrow.can_target = false;
+        arrow.visible = false;
+
         icon.set_parent (this);
         label.set_parent (this);
+        note.set_parent (this);
+        arrow.set_parent (this);
         helper.set_parent (this);
     }
 
@@ -260,6 +309,7 @@ public class FileCell : Gtk.Widget {
 
     internal void set_row_icon (int size) {
         metrics = FileMetrics.for_row (size);
+        metrics.icon_x = icon_margin;
         helper.pixel_size = metrics.helper;
         refresh ();
     }
@@ -269,6 +319,8 @@ public class FileCell : Gtk.Widget {
         set_editor (null);
         icon.unparent ();
         label.unparent ();
+        note.unparent ();
+        arrow.unparent ();
         helper.unparent ();
         for (uint i = 0; i < emblems.length; i++) {
             emblems[i].unparent ();
@@ -293,9 +345,45 @@ public class FileCell : Gtk.Widget {
     }
 
     public void set_zoom_level (int level) {
-        metrics = FileMetrics.for_level (level);
+        this.level = level;
+        metrics = compact ? FileMetrics.compact_for_level (level) : FileMetrics.for_level (level);
         helper.pixel_size = metrics.helper;
         refresh ();
+    }
+
+    /** The grid's choices */
+    internal void set_grid_options (bool compact, int name_lines) {
+        // Asked again for every item a cell is given: only a change is worth drawing again
+        if (compact == this.compact && name_lines == label.lines) {
+            return;
+        }
+        this.compact = compact;
+        label.lines = name_lines;
+        set_zoom_level (level);
+    }
+
+    /** A row's choices; name_spacing -1 is the usual one for the icon */
+    internal void set_row_options (int icon_margin, int name_spacing, bool notes, bool arrows) {
+        if (icon_margin == this.icon_margin && name_spacing == this.name_spacing && notes == this.notes
+            && arrows == this.arrows) {
+            return;
+        }
+        this.icon_margin = icon_margin;
+        this.name_spacing = name_spacing;
+        this.notes = notes;
+        this.arrows = arrows;
+        set_row_icon (metrics.icon);
+    }
+
+    internal void set_common_options (bool marks, Pango.EllipsizeMode ellipsize) {
+        if (marks == this.marks && ellipsize == label.ellipsize) {
+            return;
+        }
+        this.marks = marks;
+        label.ellipsize = ellipsize;
+        toggle_class ("no-marks", !marks);
+        helper.visible = marks && !placeholder;
+        queue_resize ();
     }
 
     /**
@@ -311,6 +399,7 @@ public class FileCell : Gtk.Widget {
             editor.set_parent (this);
         }
         label.set_child_visible (editor == null);
+        note.set_child_visible (editor == null);
         toggle_class ("renaming", editor != null);
         queue_resize ();
     }
@@ -334,7 +423,7 @@ public class FileCell : Gtk.Widget {
             var x = metrics.icon_x + metrics.icon + name_gap ();
             return mirror ({ { x, 0 }, { width, get_height () } });
         }
-        var top = FileMetrics.ICON_Y + metrics.icon + 2;
+        var top = metrics.icon_y + metrics.icon + 2;
         var bottom = metrics.text_y + label.get_height ();
         return { { FileMetrics.MARGIN, top }, { metrics.cell - 2 * FileMetrics.MARGIN, bottom - top } };
     }
@@ -343,10 +432,13 @@ public class FileCell : Gtk.Widget {
         if (row) {
             return mirror ({ { metrics.icon_x, ROW_PAD }, { metrics.icon, metrics.icon } });
         }
-        return { { metrics.icon_x, FileMetrics.ICON_Y }, { metrics.icon, metrics.icon } };
+        return { { metrics.icon_x, metrics.icon_y }, { metrics.icon, metrics.icon } };
     }
 
     public Graphene.Rect get_helper_rect () {
+        if (!marks) {
+            return { { 0, 0 }, { 0, 0 } };
+        }
         if (row) {
             var big = metrics.helper == 24;
             return mirror ({ { big ? 1 : 2, 1 }, { metrics.helper, metrics.helper } });
@@ -357,7 +449,7 @@ public class FileCell : Gtk.Widget {
     private const int ROW_PAD = 3;
     /** From the icon to the name: more for the large icons */
     private int name_gap () {
-        return metrics.icon >= 48 ? 17 : 15;
+        return name_spacing >= 0 ? name_spacing : metrics.icon >= 48 ? 17 : 15;
     }
     /** What a row keeps free at its end, for the two emblem places */
     private const int ROW_END = 62;
@@ -410,7 +502,11 @@ public class FileCell : Gtk.Widget {
         toggle_class ("file-unavailable", FileItemState.UNAVAILABLE in state);
         toggle_class ("drop-target", FileItemState.DROP_TARGET in state);
         placeholder = item is PlaceholderItem;
-        helper.visible = !placeholder;
+        helper.visible = marks && !placeholder;
+        var second = notes && item != null ? item.get_note () : null;
+        note.label = second ?? "";
+        note.visible = second != null && second != "";
+        arrow.visible = row && arrows && !placeholder && FileItemState.FOLDER in state;
         icon.visible = !placeholder;
         label.label = item != null ? item.get_display_name () : "";
         icon.show_item (item, metrics.icon);
@@ -455,6 +551,11 @@ public class FileCell : Gtk.Widget {
         int label_min, label_natural;
         label.measure (Gtk.Orientation.VERTICAL, metrics.wrap, out label_min, out label_natural, null, null);
         minimum = natural = metrics.text_y + label_natural + metrics.bottom;
+        if (note.visible) {
+            int note_min, note_natural;
+            note.measure (Gtk.Orientation.VERTICAL, -1, out note_min, out note_natural, null, null);
+            minimum = natural += NOTE_GAP + note_natural;
+        }
     }
 
     private void allocate_row (int width, int height) {
@@ -465,6 +566,24 @@ public class FileCell : Gtk.Widget {
         var text_y = (height - label_natural) / 2;
         // Narrow columns give up the emblem places before the name
         var space = int.max (int.min (width - x - name_end, width - x), int.min (68, width - x));
+        if (arrows || note.visible) {
+            // The arrow's place is kept in every row, so that the notes line up
+            var end = width - (arrows ? ARROW + ARROW_GAP : ARROW_GAP);
+            if (note.visible) {
+                int note_min, note_natural;
+                note.measure (Gtk.Orientation.HORIZONTAL, -1, out note_min, out note_natural, null, null);
+                note.create_pango_layout (note.label).get_pixel_size (out note_natural, null);
+                var taken = int.min (note_natural, int.max (0, end - x - 40));
+                int low, high;
+                note.measure (Gtk.Orientation.VERTICAL, -1, out low, out high, null, null);
+                place (note, mirror ({ { end - taken, (height - high) / 2 }, { taken, high } }));
+                end -= taken + ROW_NOTE_GAP;
+            }
+            space = int.max (1, end - x);
+            if (arrow.visible) {
+                place (arrow, mirror ({ { width - ARROW, (height - ARROW) / 2 }, { ARROW, ARROW } }));
+            }
+        }
         place (label, mirror ({ { x, text_y }, { int.max (1, space), label_natural } }));
         place (helper, get_helper_rect ());
         for (int i = 0; i < emblems.length; i++) {
@@ -492,10 +611,16 @@ public class FileCell : Gtk.Widget {
         layout.set_wrap (Pango.WrapMode.WORD_CHAR);
         int text_width;
         layout.get_pixel_size (out text_width, null);
-        if ((metrics.wrap - text_width) % 2 == 1) {
+        if (!compact && (metrics.wrap - text_width) % 2 == 1) {
             x++;
         }
         place (label, { { x, metrics.text_y }, { metrics.wrap, label_natural } });
+        if (note.visible) {
+            int note_min, note_natural;
+            note.measure (Gtk.Orientation.VERTICAL, -1, out note_min, out note_natural, null, null);
+            place (note, { { (metrics.cell - metrics.wrap) / 2, metrics.text_y + label_natural + NOTE_GAP },
+                           { metrics.wrap, note_natural } });
+        }
         place (helper, metrics.helper_rect (rtl));
         for (int i = 0; i < emblems.length; i++) {
             place (emblems[i], metrics.emblem_rect (i, rtl));

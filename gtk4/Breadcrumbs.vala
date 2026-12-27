@@ -101,6 +101,9 @@ public class Breadcrumbs : Gtk.Widget {
             }
             /* the 15px line in an odd space sits low, as the reference has it */
             breadcrumbs > box > label { font-weight: normal; letter-spacing: 0; padding-top: 1px; }
+            breadcrumbs > box:focus-visible {
+                outline: 2px solid alpha(@accent_color, 0.5); outline-offset: 0; border-radius: 3px;
+            }
         """);
         var display = Gdk.Display.get_default ();
         if (display != null) {
@@ -108,9 +111,28 @@ public class Breadcrumbs : Gtk.Widget {
         }
     }
 
+    private bool _focus_crumbs = false;
+    /**
+     * Lets the keyboard reach the crumbs: Tab and the left and right arrows go from one to the next, Return or Space
+     * activates, the menu key asks for a crumb's menu
+     */
+    public bool focus_crumbs {
+        get { return _focus_crumbs; }
+        set {
+            _focus_crumbs = value;
+            for (uint i = 0; i < parts.length; i++) {
+                parts[i].box.focusable = value;
+            }
+        }
+    }
+
     construct {
         overflow = Gtk.Overflow.HIDDEN;
         has_tooltip = true;
+
+        var keys = new Gtk.EventControllerKey ();
+        keys.key_pressed.connect (on_key);
+        add_controller (keys);
         query_tooltip.connect (on_tooltip);
 
         var click = new Gtk.GestureClick () { button = 0 };
@@ -188,7 +210,11 @@ public class Breadcrumbs : Gtk.Widget {
     }
 
     private void add_part (Crumb crumb) {
-        var part = new Part () { crumb = crumb, box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 3) };
+        // The role can only be given when the widget is made
+        var box = (Gtk.Box) Object.new (typeof (Gtk.Box), accessible_role: Gtk.AccessibleRole.BUTTON, spacing: 3);
+        box.focusable = _focus_crumbs;
+        box.update_property (Gtk.AccessibleProperty.LABEL, crumb.name, -1);
+        var part = new Part () { crumb = crumb, box = box };
         if (crumb.icon != null) {
             part.box.append (new Gtk.Image.from_gicon (crumb.icon) { pixel_size = 16 });
         }
@@ -200,6 +226,67 @@ public class Breadcrumbs : Gtk.Widget {
         }
         part.box.set_parent (this);
         parts.add (part);
+    }
+
+    // Tab stops at each crumb in turn
+    public override bool focus (Gtk.DirectionType direction) {
+        if (!_focus_crumbs || n_crumbs == 0) {
+            return base.focus (direction);
+        }
+        int index = focused_crumb ();
+        bool back = direction == Gtk.DirectionType.TAB_BACKWARD || direction == Gtk.DirectionType.UP
+                    || direction == (get_direction () == Gtk.TextDirection.RTL ? Gtk.DirectionType.RIGHT
+                                                                                : Gtk.DirectionType.LEFT);
+        int next = index < 0 ? (back ? n_crumbs - 1 : 0) : index + (back ? -1 : 1);
+        return next >= 0 && next < n_crumbs && parts[next].box.grab_focus ();
+    }
+
+    private int focused_crumb () {
+        var root = get_root ();
+        var focus = root != null ? root.get_focus () : null;
+        for (int i = 0; i < n_crumbs; i++) {
+            if (focus == parts[i].box) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private bool on_key (uint keyval, uint keycode, Gdk.ModifierType state) {
+        return key (keyval, state);
+    }
+
+    internal bool key (uint keyval, Gdk.ModifierType state) {
+        int index = focused_crumb ();
+        if (index < 0 || (state & Gdk.ModifierType.ALT_MASK) != 0) {
+            return false;
+        }
+        int forward = get_direction () == Gtk.TextDirection.RTL ? -1 : 1;
+        switch (keyval) {
+            case Gdk.Key.Left:
+            case Gdk.Key.KP_Left:
+                parts[(index - forward).clamp (0, n_crumbs - 1)].box.grab_focus ();
+                return true;
+            case Gdk.Key.Right:
+            case Gdk.Key.KP_Right:
+                parts[(index + forward).clamp (0, n_crumbs - 1)].box.grab_focus ();
+                return true;
+            case Gdk.Key.Return:
+            case Gdk.Key.KP_Enter:
+            case Gdk.Key.ISO_Enter:
+            case Gdk.Key.space:
+            case Gdk.Key.KP_Space:
+                activated (index, state);
+                return true;
+            case Gdk.Key.Menu:
+                Graphene.Rect bounds = {};
+                if (parts[index].box.compute_bounds (this, out bounds)) {
+                    context_menu_requested (index, bounds.origin.x + bounds.size.width / 2, bounds.size.height);
+                }
+                return true;
+            default:
+                return false;
+        }
     }
 
     private void remove_from (int first) {

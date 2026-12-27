@@ -87,7 +87,7 @@ private class TextCell : Gtk.Widget {
         // The column's width is set; the text does not add to it
         label.max_width_chars = 1;
         label.hexpand = true;
-        label.margin_start = 3;
+        label.margin_start = column.margin_start;
         label.set_parent (this);
     }
 
@@ -135,6 +135,7 @@ private class TextCell : Gtk.Widget {
     }
 
     private void on_margin () {
+        label.margin_start = column.margin_start;
         label.margin_end = column.margin_end;
     }
 
@@ -153,6 +154,10 @@ private class ListColumn : GLib.Object {
     public Gtk.ColumnViewColumn column;
     public bool align_end;
     public int min_width;
+    /** Set by the application: the width is then left as it, or the user, has it */
+    public bool pinned = false;
+    /** Set before {@link margin_end}, which tells of both */
+    public int margin_start = 3;
     private int _margin_end = 15;
     public int margin_end {
         get { return _margin_end; }
@@ -353,12 +358,12 @@ public class FileList : FileRows {
 
     // Granite says nothing about column views, so their headers get its colours here
     private const string HEADER_CSS = """
-        .filerows columnview > header {
+        .filerows:not(.theme-style) columnview > header {
             margin: 0; padding: 0; border: none; border-radius: 0;
             background: var(--bg-level-2, @theme_bg_color);
             box-shadow: 0 1px 3px alpha(black, 0.09);
         }
-        .filerows columnview > header > button {
+        .filerows:not(.theme-style) columnview > header > button {
             margin: 0; padding: 4px 7px 4px 7px; min-height: 15px; min-width: 0;
             border: none; border-radius: 0; box-shadow: none; outline: none; transition: none;
             border-left: none; border-bottom: 1px solid var(--border-color, @borders);
@@ -366,33 +371,61 @@ public class FileList : FileRows {
             background: none; color: color-mix(in srgb, var(--fg-color, @text_color) 80%, transparent);
             font-weight: bold; line-height: normal; letter-spacing: 0;
         }
-        .filerows columnview > header > button:hover, .filerows columnview > header > button:active {
+        .filerows:not(.theme-style) columnview > header > button:hover, .filerows:not(.theme-style) columnview > header > button:active {
             background: none;
         }
-        .filerows.dark-scheme columnview > header { background: #444444; }
-        .filerows.dark-scheme columnview > header > button {
+        .filerows.dark-scheme:not(.theme-style) columnview > header { background: #444444; }
+        .filerows.dark-scheme:not(.theme-style) columnview > header > button {
             color: #dadada; background-image: linear-gradient(#474747, #414141);
             border-bottom-color: #242424; border-right-color: #232323; border-left-color: #232323;
             box-shadow: inset 0 1px #525252, inset 0 -1px #474747;
         }
-        .filerows columnview > header > button > box, .filerows columnview > header > button:hover > box,
-        .filerows columnview > header > button:active > box {
+        .filerows:not(.theme-style) columnview > header > button > box, .filerows:not(.theme-style) columnview > header > button:hover > box,
+        .filerows:not(.theme-style) columnview > header > button:active > box {
             color: inherit; font-size: inherit; font-weight: bold; border-spacing: 0; box-shadow: none;
         }
-        .filerows columnview > header > button:dir(rtl) { border-right: none; border-left: 1px solid var(--border-color, @borders); }
-        .filerows columnview > header > button:last-child { border-right: none; border-left: none; }
-        .filerows columnview > header > button > box > label {
+        .filerows:not(.theme-style) columnview > header > button:dir(rtl) { border-right: none; border-left: 1px solid var(--border-color, @borders); }
+        .filerows:not(.theme-style) columnview > header > button:last-child { border-right: none; border-left: none; }
+        .filerows:not(.theme-style) columnview > header > button > box > label {
             margin: 0; padding: 0; border: none; min-width: 0; min-height: 0;
         }
-        .filerows columnview > header > button > box { margin: 0; padding: 0; border: none; min-height: 0; }
-        .filerows columnview > header > button sort-indicator {
+        .filerows:not(.theme-style) columnview > header > button > box { margin: 0; padding: 0; border: none; min-height: 0; }
+        .filerows:not(.theme-style) columnview > header > button sort-indicator {
             min-width: 10px; min-height: 10px; margin: 0; padding: 0; -gtk-icon-size: 16px;
         }
-        .filerows columnview > header > button sort-indicator.ascending {
+        .filerows:not(.theme-style) columnview > header > button sort-indicator.ascending {
             -gtk-icon-source: -gtk-icontheme("pan-down-symbolic");
         }
-        .filerows columnview > header > button sort-indicator.descending {
+        .filerows:not(.theme-style) columnview > header > button sort-indicator.descending {
             -gtk-icon-source: -gtk-icontheme("pan-up-symbolic");
+        }
+
+        /* The desktop's plain column headers: a light gradient, semibold titles, the sort arrow after its title */
+        .filerows.theme-style columnview > header {
+            margin: 0; padding: 0; border: none; border-radius: 0; box-shadow: none; background: none;
+        }
+        .filerows.theme-style columnview > header > button {
+            margin: 0; padding: 3px 8px 3px 9px; min-height: 15px; min-width: 0; border-radius: 0; outline: none;
+            border: none; border-bottom: 1px solid #d2d2d2; border-right: 1px solid #dcdcdc; transition: none;
+            background: linear-gradient(to bottom, #fafafa, #f0f0f0); box-shadow: none;
+            color: var(--fg-color, @text_color); line-height: normal; letter-spacing: 0;
+        }
+        .filerows.theme-style columnview > header > button:dir(rtl) { border-right: none; border-left: 1px solid #dcdcdc; }
+        .filerows.theme-style columnview > header > button:last-child { border-right: none; border-left: none; }
+        .filerows.theme-style columnview > header > button > box,
+        .filerows.theme-style columnview > header > button > box > label {
+            margin: 0; padding: 0; border: none; min-width: 0; min-height: 0; border-spacing: 3px;
+            color: inherit; font-weight: 600; opacity: 1;
+        }
+        .filerows.theme-style columnview > header > button sort-indicator { opacity: 0; min-height: 0; }
+        .filerows.theme-style.dark-scheme columnview > header > button {
+            padding-top: 3px; padding-bottom: 2px; color: #dadada;
+            border-top: 1px solid #262626; border-bottom-color: #616161; border-right-color: #575757;
+            background: linear-gradient(to bottom, #404040, #494949); box-shadow: inset 0 -1px #505050;
+        }
+        .filerows.theme-style.dark-scheme columnview > header > button:dir(rtl) { border-left-color: #575757; }
+        .filerows.theme-style.dark-scheme columnview > header > button sort-indicator {
+            opacity: 1; min-height: 10px; color: #ffffff;
         }
     """;
 
@@ -426,7 +459,8 @@ public class FileList : FileRows {
         var last = true;
         for (int i = (int) columns.length - 1; i >= 0; i--) {
             var visible = columns[i].column.visible;
-            columns[i].margin_end = visible && last ? 15 : 3;
+            columns[i].margin_start = theme_style ? 9 + 2 * room () : 3;
+            columns[i].margin_end = theme_style ? 9 - 2 * room () : visible && last ? 15 : 3;
             last = last && !visible;
         }
     }
@@ -436,11 +470,98 @@ public class FileList : FileRows {
         queue_resize ();
     }
 
+    private bool _show_expanders = true;
+    /** Whether folders have an expander; without, rows keep no room for one */
+    public bool show_expanders {
+        get { return _show_expanders; }
+        set {
+            _show_expanders = value;
+            for (uint i = 0; i < cells.length; i++) {
+                set_expander ((Gtk.TreeExpander) cells[i].get_parent ());
+            }
+            queue_resize ();
+        }
+    }
+
+    /** From the start of a row, after any expander, to its icon */
+    public int icon_margin {
+        get { return _icon_margin; }
+        set {
+            _icon_margin = int.max (0, value);
+            restyle ();
+        }
+    }
+
+    /** From a row's icon to its name; -1 for what goes with the icon's size */
+    public int name_spacing {
+        get { return _name_spacing; }
+        set {
+            _name_spacing = value;
+            restyle ();
+        }
+    }
+
+    private void set_expander (Gtk.TreeExpander expander) {
+        expander.hide_expander = !_show_expanders;
+        expander.indent_for_icon = _show_expanders;
+        expander.indent_for_depth = _show_expanders;
+        expander.margin_start = 2 * room ();
+        expander.margin_top = expander.margin_bottom = room ();
+    }
+
+    /**
+     * Gives a column made by {@link add_column} a width, which the user can then change by dragging its edge. The
+     * names take what the columns leave.
+     */
+    public void set_column_width (Gtk.ColumnViewColumn column, int width) {
+        for (uint i = 0; i < columns.length; i++) {
+            if (columns[i].column != column) {
+                continue;
+            }
+            column.fixed_width = width;
+            column.resizable = true;
+            if (!columns[i].pinned) {
+                columns[i].pinned = true;
+                column.notify["fixed-width"].connect (on_column_width);
+            }
+            queue_resize ();
+        }
+    }
+
+    private void on_column_width () {
+        if (!setting_width) {
+            queue_resize ();
+        }
+    }
+
+    // The theme's dark style has room about what is in its rows, which the light one has not. The headers keep their
+    // places, so the room is the cells', not the rows'
+    private int room () {
+        return theme_style && has_css_class ("dark-scheme") ? 3 : 0;
+    }
+
+    internal override int row_height () {
+        return base.row_height () + 2 * room ();
+    }
+
+    private void set_room () {
+        set_margins ();
+        for (uint i = 0; i < cells.length; i++) {
+            set_expander ((Gtk.TreeExpander) cells[i].get_parent ());
+        }
+    }
+
+    internal override void styled () {
+        set_room ();
+        spread_titles (view.get_first_child ());
+        remeasure ();
+    }
+
     // The sort arrow belongs at a column's far end, which takes a title that fills the room before it
     private void spread_titles (Gtk.Widget widget) {
         var label = widget as Gtk.Label;
         if (label != null) {
-            label.hexpand = true;
+            label.hexpand = !theme_style;
             label.xalign = 0;
             return;
         }
@@ -489,6 +610,8 @@ public class FileList : FileRows {
 
     public override void css_changed (Gtk.CssStyleChange change) {
         base.css_changed (change);
+        // The colour scheme may be another
+        set_room ();
         hint_text (this);
         remeasure ();
     }
@@ -583,13 +706,14 @@ public class FileList : FileRows {
             if (!column.column.visible) {
                 continue;
             }
-            widths[i] = int.max (column.min_width, column.widest + (i == last ? 30 : 6));
+            widths[i] = column.pinned ? column.column.fixed_width
+                                      : int.max (column.min_width, column.widest + (theme_style ? 17 : i == last ? 30 : 6));
             others += widths[i];
         }
         var name = name_width > 0 ? name_width : int.max (NAME_MIN, width - others);
-        if (last >= 0) {
+        if (last >= 0 && !columns[last].pinned) {
             widths[last] += int.max (0, width - others - name);
-        } else {
+        } else if (last < 0) {
             name = int.max (name, width);
         }
         setting_width = true;
@@ -626,6 +750,9 @@ public class FileList : FileRows {
         // The application's functions, which may well hold something that holds the view
         for (uint i = 0; i < columns.length; i++) {
             columns[i].column.notify["visible"].disconnect (on_column_visible);
+            if (columns[i].pinned) {
+                columns[i].column.notify["fixed-width"].disconnect (on_column_width);
+            }
             columns[i].text_changed.disconnect (remeasure);
             view.remove_column (columns[i].column);
         }
@@ -648,6 +775,7 @@ public class FileList : FileRows {
 
     private void on_setup (Object object) {
         var expander = new Gtk.TreeExpander () { child = new_cell (6, 46, 56), focusable = false };
+        set_expander (expander);
         ((Gtk.ListItem) object).child = expander;
     }
 
@@ -658,6 +786,7 @@ public class FileList : FileRows {
         var item = (FileItem) row.item;
         var cell = (FileCell) expander.child;
         expander.list_row = row;
+        set_expander (expander);
         cell.set_open (row.expanded);
         cell_bound (cell, list_item, item);
         rows[row] = list_item;
@@ -687,7 +816,7 @@ public class FileList : FileRows {
 
     internal override bool is_expander (FileCell cell, Graphene.Point point) {
         var expander = (Gtk.TreeExpander) cell.get_parent ();
-        if (expander.list_row == null || !expander.list_row.expandable) {
+        if (!_show_expanders || expander.list_row == null || !expander.list_row.expandable) {
             return false;
         }
         var before = get_direction () == Gtk.TextDirection.RTL ? point.x - cell.get_width () : -point.x;

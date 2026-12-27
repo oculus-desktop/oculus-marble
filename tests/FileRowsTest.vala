@@ -12,6 +12,11 @@ private class Item : GLib.Object, Marble.FileItem {
     public string[] emblems = {};
     public GLib.ListStore? items;
     public bool tagged;
+    public string? note;
+
+    public string? get_note () {
+        return note;
+    }
 
     public Item (string name, Marble.FileItemState state = Marble.FileItemState.NONE) {
         this.name = name;
@@ -1374,6 +1379,79 @@ private void add_columns (string name, TestFixtureFunc func) {
     columns_suite.add (new TestCase (name, set_up_columns, func, tear_down_columns));
 }
 
+// The look of an application that keeps the desktop theme's own list: nothing of it unless asked for
+private void test_list_theme_options () {
+    var f = new ListFixture ();
+    assert_false (f.list.theme_style);
+    assert_true (f.list.show_expanders);
+    var cell = f.list.get_cell (0);
+    assert_cmpint ((int) cell.get_icon_rect ().origin.x, CompareOperator.EQ, 6);
+
+    f.list.theme_style = true;
+    f.list.show_expanders = false;
+    f.list.icon_margin = 15;
+    f.list.name_spacing = 12;
+    f.list.hover_marks = false;
+    f.list.set_column_width (f.size, 100);
+    spin ();
+    cell = f.list.get_cell (0);
+    assert_cmpint ((int) f.bounds (0).origin.x, CompareOperator.EQ, 0);
+    assert_cmpint ((int) cell.get_icon_rect ().origin.x, CompareOperator.EQ, 15);
+    assert_cmpint ((int) cell.get_name_rect ().origin.x, CompareOperator.EQ, 15 + (int) cell.get_icon_rect ().size.width + 12);
+    assert_cmpfloat (cell.get_helper_rect ().size.width, CompareOperator.EQ, 0);
+    assert_cmpint (f.size.fixed_width, CompareOperator.EQ, 100);
+    assert_true (f.size.resizable);
+
+    // What the user drags it to stays
+    f.size.fixed_width = 140;
+    spin ();
+    assert_cmpint (f.size.fixed_width, CompareOperator.EQ, 140);
+    f.close ();
+}
+
+private void test_columns_theme_options () {
+    var f = new ColumnsFixture ();
+    assert_cmpint (f.columns.column_width, CompareOperator.EQ, 276);
+    assert_false (f.columns.folder_arrows);
+    var item = (Item) f.store.get_item (0);
+    item.note = "Changed";
+    item.changed ();
+
+    f.columns.theme_style = true;
+    f.columns.column_width = 220;
+    f.columns.folder_arrows = true;
+    f.columns.icon_margin = 5;
+    f.columns.name_spacing = 10;
+    f.columns.name_ellipsize = Pango.EllipsizeMode.MIDDLE;
+    spin ();
+    assert_true (f.columns.open_folder (item));
+    spin ();
+    for (uint i = 0; i < f.columns.columns.length; i++) {
+        var column = f.columns.columns[i];
+        assert_cmpint (column.get_width (), CompareOperator.EQ, 220);
+        assert_true (column.theme_style);
+    }
+    var cell = f.columns.columns[0].get_cell (0);
+    assert_cmpint ((int) cell.get_icon_rect ().origin.x, CompareOperator.EQ, 5);
+    Gtk.Widget? note = null;
+    Gtk.Widget? arrow = null;
+    for (var child = cell.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        if (child.has_css_class ("note") && child.visible) {
+            note = child;
+        } else if (child.has_css_class ("folder-arrow") && child.visible) {
+            arrow = child;
+        }
+    }
+    assert_nonnull (note);
+    assert_nonnull (arrow);
+    Graphene.Rect note_at, arrow_at;
+    assert_true (note.compute_bounds (cell, out note_at));
+    assert_true (arrow.compute_bounds (cell, out arrow_at));
+    assert_cmpint ((int) arrow_at.origin.x, CompareOperator.EQ, 204);
+    assert_cmpint ((int) (note_at.origin.x + note_at.size.width), CompareOperator.EQ, 195);
+    f.close ();
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     if (!Gtk.init_check ()) {
@@ -1419,6 +1497,8 @@ public int main (string[] args) {
     add_list ("rename", (TestFixtureFunc) test_list_rename);
     add_list ("rtl-and-states", (TestFixtureFunc) test_list_rtl_and_states);
     add_list ("disposal", (TestFixtureFunc) test_list_disposal);
+    Test.add_func ("/list/theme-options", test_list_theme_options);
+    Test.add_func ("/columns/theme-options", test_columns_theme_options);
     add_columns ("allocations", (TestFixtureFunc) test_columns_allocations);
     add_columns ("opening", (TestFixtureFunc) test_columns_opening);
     add_columns ("keys", (TestFixtureFunc) test_columns_keys);

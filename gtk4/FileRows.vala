@@ -55,6 +55,58 @@ public abstract class FileRows : Gtk.Widget, FileView {
     private bool menu_pending = false;
 
     public bool single_click_open { get; set; default = true; }
+
+    private bool _hover_marks = true;
+    public bool hover_marks {
+        get { return _hover_marks; }
+        set {
+            _hover_marks = value;
+            restyle ();
+        }
+    }
+
+    private bool _theme_style = false;
+    public bool theme_style {
+        get { return _theme_style; }
+        set {
+            _theme_style = value;
+            if (value) {
+                add_css_class ("theme-style");
+            } else {
+                remove_css_class ("theme-style");
+            }
+            styled ();
+        }
+    }
+
+    private Pango.EllipsizeMode _name_ellipsize = Pango.EllipsizeMode.END;
+    public Pango.EllipsizeMode name_ellipsize {
+        get { return _name_ellipsize; }
+        set {
+            _name_ellipsize = value;
+            restyle ();
+        }
+    }
+
+    internal int _icon_margin = 6;
+    internal int _name_spacing = -1;
+    internal bool row_notes = false;
+    internal bool _folder_arrows = false;
+
+    internal virtual void styled () {
+    }
+
+    internal void configure (FileCell cell) {
+        cell.set_common_options (_hover_marks, _name_ellipsize);
+        cell.set_row_options (_icon_margin, _name_spacing, row_notes, _folder_arrows);
+    }
+
+    internal void restyle () {
+        for (uint i = 0; i < cells.length; i++) {
+            configure (cells[i]);
+        }
+        queue_resize ();
+    }
     private uint spring = 0;
 
     internal EditableLabel? editor;
@@ -96,7 +148,7 @@ public abstract class FileRows : Gtk.Widget, FileView {
         return SIZES[_zoom_level];
     }
 
-    internal int row_height () {
+    internal virtual int row_height () {
         return icon_size () + 6;
     }
 
@@ -139,6 +191,17 @@ public abstract class FileRows : Gtk.Widget, FileView {
         .filerows filecell.drop-target:not(.selected) .helper { opacity: 1; filter: grayscale(1) brightness(1.35); }
         .filerows listview > row:hover filecell.file-hidden .icon {
             filter: contrast(0.5604) brightness(1.0706) brightness(1.2);
+        }
+        .filerows listview > row:hover filecell.no-marks:not(.drop-target) .icon { filter: none; }
+        .filerows listview > row:hover filecell.no-marks.file-hidden .icon { filter: contrast(0.5604) brightness(1.0706); }
+        .filerows listview > row:hover filecell.no-marks.night.file-hidden .icon {
+            filter: contrast(0.885) brightness(0.678);
+        }
+        /* As the desktop theme's lists: a grey selection, focused or not */
+        .filerows.theme-style listview > row:selected,
+        .filerows.theme-style:focus-within listview > row:selected.cursor:not(.renaming) {
+            background-color: color-mix(in srgb, var(--fg-color, @text_color) 13.7%, transparent);
+            color: var(--fg-color, @text_color);
         }
         .filerows > rubberband {
             background-color: alpha(@accent_color, 0.15);
@@ -291,10 +354,12 @@ public abstract class FileRows : Gtk.Widget, FileView {
         cell.editor_end = end;
         cell.name_end = name_end;
         cell.set_row_icon (icon_size ());
+        configure (cell);
         return cell;
     }
 
     internal void cell_bound (FileCell cell, Gtk.ListItem list_item, FileItem item) {
+        configure (cell);
         cell.bind (item);
         cell.selected = list_item.selected;
         list_items[cell] = list_item;
@@ -651,6 +716,12 @@ public abstract class FileRows : Gtk.Widget, FileView {
 
     private void on_released (Gtk.GestureClick gesture, int n_press, double x, double y) {
         release (gesture.get_current_button (), x, y);
+        // The list's own rows would select again on a click with a modifier, undoing what the press did. Claimed only
+        // now, so that a band may still be dragged out
+        var modifiers = gesture.get_current_event_state ();
+        if ((modifiers & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK)) != 0) {
+            gesture.set_state (Gtk.EventSequenceState.CLAIMED);
+        }
     }
 
     /** Returns whether nothing else is to see this press */

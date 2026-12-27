@@ -9,6 +9,11 @@ private class Item : GLib.Object, Marble.FileItem {
     public string[] emblems = {};
     public Gdk.Paintable? thumbnail;
     public bool tagged;
+    public string? note;
+
+    public string? get_note () {
+        return note;
+    }
 
     public Item (string name, Marble.FileItemState state = Marble.FileItemState.NONE) {
         this.name = name;
@@ -658,6 +663,54 @@ private void assert_allocations () {
     assert_cmpint ((int) icon.origin.y, CompareOperator.EQ, 8);
 }
 
+// The look of an application that keeps the desktop theme's own grid: nothing of it unless asked for
+private void test_theme_options () {
+    assert_false (f.grid.compact);
+    assert_false (f.grid.theme_style);
+    assert_true (f.grid.hover_marks);
+    var plain = f.bounds (0);
+    assert_cmpint ((int) plain.origin.x, CompareOperator.EQ, 6);
+    assert_cmpint ((int) plain.size.width, CompareOperator.EQ, 120);
+
+    f.grid.compact = true;
+    f.grid.name_lines = 2;
+    f.grid.name_ellipsize = Pango.EllipsizeMode.MIDDLE;
+    f.grid.hover_marks = false;
+    f.grid.theme_style = true;
+    f.spin ();
+    assert_true (f.grid.has_css_class ("theme-style"));
+    var first = f.bounds (0);
+    assert_cmpint ((int) first.origin.x, CompareOperator.EQ, 12);
+    assert_cmpint ((int) first.origin.y, CompareOperator.EQ, 12);
+    assert_cmpint ((int) first.size.width, CompareOperator.EQ, 118);
+    assert_cmpint ((int) (f.bounds (1).origin.x - first.origin.x), CompareOperator.EQ, 130);
+    assert_cmpint ((int) f.grid.get_cell (0).get_icon_rect ().origin.y, CompareOperator.EQ, 6);
+
+    // A long name stops at two lines, and a note goes under it
+    var item = (Item) f.store.get_item (0);
+    item.name = "a name long enough to take a great many lines of a cell this narrow, far more than two";
+    item.changed ();
+    f.spin ();
+    var height = f.bounds (0).size.height;
+    item.note = "Changed";
+    item.changed ();
+    f.spin ();
+    var noted = f.bounds (0).size.height;
+    assert_cmpfloat (noted - height, CompareOperator.GE, 15);
+    assert_cmpfloat (noted, CompareOperator.LE, 73 + 2 * 17 + 3 + 17 + 6);
+    // The row is as tall as its tallest cell
+    assert_cmpfloat (f.bounds (1).size.height, CompareOperator.EQ, noted);
+
+    // No check mark: nothing is there to hit
+    f.grid.select (1);
+    assert_cmpfloat (f.grid.get_cell (1).get_helper_rect ().size.width, CompareOperator.EQ, 0);
+    int position;
+    var second = f.bounds (1);
+    assert_true (f.grid.hit_test (second.origin.x + 16, second.origin.y + 16, out position) != Marble.FileHit.HELPER);
+    f.grid.hover_marks = true;
+    assert_cmpfloat (f.grid.get_cell (1).get_helper_rect ().size.width, CompareOperator.GT, 0);
+}
+
 private void add (string name, TestFixtureFunc test) {
     TestSuite.get_root ().add (new TestCase (name, set_up, test, tear_down));
 }
@@ -693,6 +746,7 @@ public int main (string[] args) {
     add ("double-click-to-open", (TestFixtureFunc) test_double_click_to_open);
     add ("rename", (TestFixtureFunc) test_rename);
     add ("model-and-direction", (TestFixtureFunc) test_model_and_direction);
+    add ("theme-options", (TestFixtureFunc) test_theme_options);
     add ("disposal", (TestFixtureFunc) test_disposal);
     return Test.run ();
 }

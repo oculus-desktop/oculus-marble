@@ -152,6 +152,95 @@ private class Fixture {
 private void set_up (Fixture* fixture) {
 }
 
+private void test_crumb_keys (Fixture* unused) {
+    var f = new Fixture ();
+    assert_false (f.crumbs.focus_crumbs);
+    assert_false (child (f.crumbs, 0).focusable);
+    f.crumbs.focus_crumbs = true;
+    spin ();
+
+    // Tab goes from the left button to the crumbs and through them
+    f.window.set_focus (null);
+    f.window.child_focus (Gtk.DirectionType.TAB_FORWARD);
+    f.window.child_focus (Gtk.DirectionType.TAB_FORWARD);
+    assert_true (f.window.get_focus () == child (f.crumbs, 0));
+    f.window.child_focus (Gtk.DirectionType.TAB_FORWARD);
+    assert_true (f.window.get_focus () == child (f.crumbs, 1));
+
+    assert_true (f.crumbs.key (Gdk.Key.Right, 0));
+    assert_true (f.window.get_focus () == child (f.crumbs, 2));
+    assert_true (f.crumbs.key (Gdk.Key.Left, 0));
+    assert_true (f.crumbs.key (Gdk.Key.Left, 0));
+    assert_true (f.crumbs.key (Gdk.Key.Left, 0));
+    assert_true (f.window.get_focus () == child (f.crumbs, 0));
+    assert_false (f.crumbs.key (Gdk.Key.a, 0));
+
+    f.log = "";
+    assert_true (f.crumbs.key (Gdk.Key.Return, 0));
+    assert_true (f.crumbs.key (Gdk.Key.space, 0));
+    assert_true (f.crumbs.key (Gdk.Key.Menu, 0));
+    assert_false (f.bar.editing);
+    assert_true (f.log.contains ("0"));
+    f.window.destroy ();
+}
+
+// A toggle button in the left button's place is seen to be on
+private void test_bar_toggle (Fixture* unused) {
+    var f = new Fixture ();
+    var toggle = new Gtk.ToggleButton () { icon_name = "system-search-symbolic" };
+    f.bar.left_widget = toggle;
+    f.bar.flat = true;
+    spin ();
+    var off = picture (toggle);
+    toggle.active = true;
+    spin ();
+    assert_false (picture (toggle).compare (off) == 0);
+    toggle.active = false;
+    spin ();
+    assert_true (picture (toggle).compare (off) == 0);
+    f.window.destroy ();
+}
+
+private Bytes picture (Gtk.Widget widget) {
+    var paintable = new Gtk.WidgetPaintable (widget);
+    var snapshot = new Gtk.Snapshot ();
+    int width = widget.get_width (), height = widget.get_height ();
+    paintable.snapshot (snapshot, width, height);
+    var texture = widget.get_native ().get_renderer ().render_texture (snapshot.free_to_node (),
+                                                                       Graphene.Rect ().init (0, 0, width, height));
+    var pixels = new uint8[width * height * 4];
+    texture.download (pixels, width * 4);
+    return new Bytes (pixels);
+}
+
+private void test_bar_header_height (Fixture* unused) {
+    int[] heights = { 38, 48, 0, 40 };
+    var bar = new Marble.NavigationBar () { flat = true };
+    assert_cmpint (bar.header_height, CompareOperator.EQ, 40);
+    bar.header_height = 38;
+    var header = new Gtk.HeaderBar () { title_widget = bar };
+    var window = new Gtk.Window () { titlebar = header };
+    window.set_default_size (700, 200);
+    window.present ();
+    foreach (var height in heights) {
+        bar.header_height = height;
+        spin ();
+        assert_cmpint (bar.get_height (), CompareOperator.EQ, 32);
+        if (height > 0) {
+            int natural;
+            header.measure (Gtk.Orientation.VERTICAL, -1, null, out natural, null, null);
+            assert_cmpint (natural - height, CompareOperator.GE, 0);
+            assert_cmpint (natural - height, CompareOperator.LE, 1);
+            Graphene.Rect at;
+            assert_true (bar.compute_bounds (header, out at));
+            assert_cmpfloat (Math.fabs (at.origin.y + 16 - header.get_height () / 2.0), CompareOperator.LE, 1);
+        } else {
+            assert_false (header.has_css_class ("navigation-header"));
+        }
+    }
+    window.destroy ();
+}
+
 private void test_crumb_geometry (Fixture* unused) {
     var f = new Fixture ();
     assert_cmpint (f.crumbs.n_crumbs, CompareOperator.EQ, 4);
@@ -552,6 +641,17 @@ private void test_bar_editing (Fixture* unused) {
     f.bar.click_elsewhere (f.blank);
     assert_false (f.bar.editing);
     assert_false (f.bar.on_key (Gdk.Key.a, 0, 0));
+
+    // The window keeps the click watch: losing it while the press is handed round would lose the click
+    var controllers = f.window.observe_controllers ();
+    f.bar.start_editing ();
+    uint watched = controllers.get_n_items ();
+    f.bar.click_elsewhere (f.blank);
+    assert_false (f.bar.editing);
+    assert_cmpuint (controllers.get_n_items (), CompareOperator.EQ, watched);
+    f.bar.start_editing ();
+    assert_cmpuint (controllers.get_n_items (), CompareOperator.EQ, watched);
+    f.bar.stop_editing ();
     f.window.destroy ();
 }
 
@@ -950,6 +1050,9 @@ public int main (string[] args) {
     add ("bar-widths", (TestFixtureFunc) test_widths);
     add ("bar-flat", (TestFixtureFunc) test_bar_flat);
     add ("bar-left-widget", (TestFixtureFunc) test_bar_left_widget);
+    add ("bar-toggle", (TestFixtureFunc) test_bar_toggle);
+    add ("bar-header-height", (TestFixtureFunc) test_bar_header_height);
+    add ("crumbs-keys", (TestFixtureFunc) test_crumb_keys);
     add ("bar-action-button", (TestFixtureFunc) test_bar_action_button);
     add ("bar-field", (TestFixtureFunc) test_bar_field);
     add ("bar-line", (TestFixtureFunc) test_bar_line);
