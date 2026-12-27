@@ -6,6 +6,7 @@ package per Granite major, and a toolkit-free part under all of them.
 | Part | Package | Status |
 | --- | --- | --- |
 | `core/` the model service client (`Marble.ModelsClient`) | `oculus-marble-core` | built, tested |
+| `core/Contractor.vala` (`Marble.Contractor`): the system's actions on files, with their submenus (Photos) | `oculus-marble-core` | built, tested |
 | `widgets/` the Ask panel source, shared by both builds | | |
 | `gtk4/SourceList.vala` (`Marble.SourceList`): elementary's source list for app sidebars (Code, Mail) | `oculus-marble7`, `oculus-marble9` | built, tested |
 | `gtk4/SettingsView.vala` (`Marble.SettingsView`): settings pages with tabs and search (Oculus Web) | `oculus-marble7`, `oculus-marble9` | built, tested |

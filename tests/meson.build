@@ -46,6 +46,16 @@ if python.found()
     test('new-packs', find_program('bash'), args: [files('tool-test.sh'), new_pack_test, meson.current_source_dir(), 'files.list'], timeout: 90)
 endif
 
+contractor_test = executable(
+    'contractor-test',
+    'ContractorTest.vala',
+    dependencies: [marble_core_dep],
+    vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1'],
+)
+if find_program('dbus-daemon', required: false).found()
+    test('contractor', contractor_test, timeout: 60)
+endif
+
 test('lint', find_program('bash'), args: [files('lint-test.sh'), meson.project_source_root() / 'tools', meson.current_source_dir()], timeout: 30)
 
 if get_option('examples') and get_option('granite').contains('9')
