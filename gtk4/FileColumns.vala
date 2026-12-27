@@ -415,6 +415,13 @@ public class FileColumns : Gtk.Widget, FileView {
         filecolumns > scrolledwindow > scrollbar.horizontal.dragging > range > trough > slider { min-height: 8px; }
     """;
 
+    private const string TOKYO_CSS = """
+        filecolumns, filecolumns.dark-scheme { background-color: @tokyo_page; }
+        filecolumns separator, filecolumns:not(.theme-style) separator { background: @tokyo_line; }
+        filecolumns label.empty { background-color: @tokyo_page; color: @tokyo_dim; }
+        filecolumns > scrolledwindow > scrollbar.horizontal > range > trough > slider { border-radius: 0; }
+    """;
+
     static construct {
         var display = Gdk.Display.get_default ();
         if (display != null) {
@@ -422,6 +429,7 @@ public class FileColumns : Gtk.Widget, FileView {
             css.load_from_string (CSS);
             Gtk.StyleContext.add_provider_for_display (display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
         }
+        Tokyo.add_rules (TOKYO_CSS);
     }
 
     public FileColumns (GLib.ListModel root, owned FileChildrenFunc children, Gtk.Sorter? name_sorter = null) {

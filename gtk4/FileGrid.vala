@@ -197,6 +197,19 @@ public class FileGrid : Gtk.Widget, FileView {
         set_css_name ("filegrid");
     }
 
+    private const string TOKYO_CSS = """
+        filegrid, filegrid.dark-scheme { background-color: @tokyo_page; }
+        filegrid > rubberband, filegrid:not(.dark-scheme) > rubberband {
+            background-color: alpha(@accent_color, 0.15); border: 1px solid alpha(@accent_color, 0.5);
+            border-radius: 0;
+        }
+        filegrid filecell, filegrid.theme-style filecell { border-radius: 0; }
+        filegrid.theme-style filecell:hover:not(.selected) { background-color: alpha(@tokyo_dim, 0.08); }
+        filegrid filecell.selected, filegrid:focus-within filecell.selected:not(.renaming) {
+            background-color: alpha(@tokyo_dim, 0.18); color: @text_color;
+        }
+    """;
+
     static construct {
         var css = new Gtk.CssProvider ();
         css.load_from_string (CSS);
@@ -208,6 +221,7 @@ public class FileGrid : Gtk.Widget, FileView {
             names.load_from_string (FALLBACK_COLORS);
             Gtk.StyleContext.add_provider_for_display (display, names, Gtk.STYLE_PROVIDER_PRIORITY_FALLBACK);
         }
+        Tokyo.add_rules (TOKYO_CSS);
     }
 
     private const string FALLBACK_COLORS = """

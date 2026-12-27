@@ -356,8 +356,17 @@ public class FileList : FileRows {
             var css = new Gtk.CssProvider ();
             css.load_from_string (HEADER_CSS);
             Gtk.StyleContext.add_provider_for_display (display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2);
+            Tokyo.add_rules (TOKYO_HEADER_CSS);
         }
     }
+
+    private const string TOKYO_HEADER_CSS = """
+        .filerows columnview > header, .filerows columnview > header > button {
+            background: @tokyo_page; box-shadow: none; border-color: @tokyo_line; color: @tokyo_dim;
+        }
+        .filerows columnview > header > button:hover { background: alpha(@tokyo_dim, 0.08); }
+        .filerows columnview > header > button sort-indicator { color: @tokyo_dim; }
+    """;
 
     // Granite says nothing about column views, so their headers get its colours here
     private const string HEADER_CSS = """

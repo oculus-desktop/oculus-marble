@@ -181,6 +181,10 @@ crumb or an address means is the app's.
 off selects without opening what is collapsed around the item.
 `-Dexamples=true` builds `tests/navigation-example`.
 
+Under the Tokyo desktop theme the file views, the navigation bar, the breadcrumbs, the tabs and the places sidebar are
+flat and square in the theme's colours. Each lays a second sheet over its own (`gtk4/Tokyo.vala`), loaded only while
+GTK's theme name ends in `-tokyo`, so a new style with a shadow, a rounded corner or a fixed colour wants its Tokyo rule.
+
 ## One source, two toolkits
 
 `widgets/AskPanel.vala` is compiled by both `gtk3/` and `gtk4/`; the few places GTK 3 and GTK 4 differ (adding children,

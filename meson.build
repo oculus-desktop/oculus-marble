@@ -34,7 +34,7 @@ subdir('tests')
 if get_option('granite').contains('9')
     file_grid_test = executable(
         'file-grid-test',
-        files('tests/FileGridTest.vala', 'gtk4/FileView.vala', 'gtk4/EditableLabel.vala', 'gtk4/FileItem.vala',
+        files('tests/FileGridTest.vala', 'gtk4/Tokyo.vala', 'gtk4/FileView.vala', 'gtk4/EditableLabel.vala', 'gtk4/FileItem.vala',
               'gtk4/FileCell.vala', 'gtk4/FileGrid.vala', 'gtk4/FileRows.vala', 'gtk4/FileList.vala',
               'gtk4/FileColumns.vala'),
         dependencies: [dependency('gtk4', version: '>= 4.14'), dependency('granite-9'),
@@ -45,7 +45,7 @@ if get_option('granite').contains('9')
     test('file-grid-granite-9', file_grid_test, env: {'MARBLE_TEST_GRANITE': '1'}, timeout: 120)
     file_rows_test = executable(
         'file-rows-test',
-        files('tests/FileRowsTest.vala', 'gtk4/FileView.vala', 'gtk4/EditableLabel.vala', 'gtk4/FileItem.vala',
+        files('tests/FileRowsTest.vala', 'gtk4/Tokyo.vala', 'gtk4/FileView.vala', 'gtk4/EditableLabel.vala', 'gtk4/FileItem.vala',
               'gtk4/FileCell.vala', 'gtk4/FileGrid.vala', 'gtk4/FileRows.vala', 'gtk4/FileList.vala',
               'gtk4/FileColumns.vala'),
         dependencies: [dependency('gtk4', version: '>= 4.14'), dependency('granite-9'),
@@ -57,7 +57,7 @@ if get_option('granite').contains('9')
 
     places_test = executable(
         'places-test',
-        files('tests/PlacesTest.vala', 'gtk4/SourceList.vala', 'gtk4/HeaderSplit.vala', 'gtk4/TabBar.vala'),
+        files('tests/PlacesTest.vala', 'gtk4/Tokyo.vala', 'gtk4/SourceList.vala', 'gtk4/HeaderSplit.vala', 'gtk4/TabBar.vala'),
         dependencies: [dependency('gtk4', version: '>= 4.14'), dependency('gee-0.8'),
                        dependency('libadwaita-1', version: '>= 1.4')],
     )
@@ -66,7 +66,7 @@ if get_option('granite').contains('9')
     # How long the list and column views take with 50,000 items: meson test --benchmark, on a display
     file_rows_bench = executable(
         'file-rows-bench',
-        files('tests/FileRowsBench.vala', 'gtk4/FileView.vala', 'gtk4/EditableLabel.vala', 'gtk4/FileItem.vala',
+        files('tests/FileRowsBench.vala', 'gtk4/Tokyo.vala', 'gtk4/FileView.vala', 'gtk4/EditableLabel.vala', 'gtk4/FileItem.vala',
               'gtk4/FileCell.vala', 'gtk4/FileGrid.vala', 'gtk4/FileRows.vala', 'gtk4/FileList.vala',
               'gtk4/FileColumns.vala'),
         dependencies: [dependency('gtk4', version: '>= 4.14'), dependency('granite-9'),
@@ -80,7 +80,7 @@ endif
 if get_option('granite').contains('9')
     navigation_test = executable(
         'navigation-test',
-        files('tests/NavigationTest.vala', 'gtk4/Breadcrumbs.vala', 'gtk4/NavigationBar.vala'),
+        files('tests/NavigationTest.vala', 'gtk4/Tokyo.vala', 'gtk4/Breadcrumbs.vala', 'gtk4/NavigationBar.vala'),
         dependencies: [dependency('gtk4', version: '>= 4.14'), dependency('granite-9'),
                        dependency('libadwaita-1', version: '>= 1.4'),
                        meson.get_compiler('c').find_library('m', required: false)],

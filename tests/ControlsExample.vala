@@ -203,10 +203,16 @@ private class Example : Gtk.Application {
             Gtk.Widget.set_default_direction (Gtk.TextDirection.RTL);
         }
         var dark = Environment.get_variable ("SCHEME") == "dark";
-        Adw.init ();
-        Granite.init ();
-        Adw.StyleManager.get_default ().color_scheme = dark ? Adw.ColorScheme.FORCE_DARK : Adw.ColorScheme.FORCE_LIGHT;
-        settings.gtk_interface_color_scheme = dark ? Gtk.InterfaceColorScheme.DARK : Gtk.InterfaceColorScheme.LIGHT;
+        // With SYSTEM set, a Granite application as released ones are: the theme and scheme are the system's
+        if (Environment.get_variable ("SYSTEM") != null) {
+            Granite.init ();
+        } else {
+            Adw.init ();
+            Granite.init ();
+            Adw.StyleManager.get_default ().color_scheme = dark ? Adw.ColorScheme.FORCE_DARK
+                                                                : Adw.ColorScheme.FORCE_LIGHT;
+            settings.gtk_interface_color_scheme = dark ? Gtk.InterfaceColorScheme.DARK : Gtk.InterfaceColorScheme.LIGHT;
+        }
 
         var css = new Gtk.CssProvider ();
         css.load_from_string ("""

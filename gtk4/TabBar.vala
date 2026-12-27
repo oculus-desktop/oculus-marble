@@ -5,6 +5,22 @@
 
 namespace Marble {
 
+// Laid over the two sheets below under Tokyo
+private const string TOKYO_TAB_CSS = """
+    tabbar.marble-tabs revealer > box, tabbar.marble-tabs.marble-lined revealer > box {
+        background: @tokyo_side; color: @text_color; border-color: @tokyo_line; box-shadow: none;
+    }
+    tabbar.marble-tabs .start-action button, tabbar.marble-tabs .end-action button { border-radius: 0; }
+    tabbar.marble-tabs tab, tabbar.marble-tabs.marble-lined tab { border-radius: 0; box-shadow: none; }
+    tabbar.marble-tabs tab:hover { background: alpha(@tokyo_dim, 0.08); }
+    tabbar.marble-tabs tab:selected, tabbar.marble-tabs.marble-lined tab:selected {
+        background: alpha(@tokyo_dim, 0.18); box-shadow: inset 0 0 0 1px alpha(@tokyo_dim, 0.4);
+        border-color: transparent;
+    }
+    tabbar.marble-tabs widget.left, tabbar.marble-tabs widget.right { background: none; }
+    tabbar.marble-tabs tabbox > separator { background: @tokyo_line; box-shadow: none; }
+""";
+
 // Granite and libadwaita leave a file manager's tabs unstyled: the colours are ours, the geometry does not follow
 // the theme's spacing
 private const string TAB_CSS = """
@@ -243,6 +259,7 @@ public void style_tab_bar (Adw.TabBar bar, TabStyle style = TabStyle.PLAIN) {
         var css = new Gtk.CssProvider ();
         css.load_from_string (TAB_CSS + LINED_TAB_CSS);
         Gtk.StyleContext.add_provider_for_display (display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+        Marble.Tokyo.add_rules (TOKYO_TAB_CSS);
         tab_css_added = true;
     }
 

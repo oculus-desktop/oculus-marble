@@ -138,7 +138,10 @@ private class Example : Gtk.Application {
         }
         // A Granite 9 application with libadwaita, as the real one; with ELEMENTARY set, the elementary stylesheet alone
         var dark = Environment.get_variable ("SCHEME") == "dark";
-        if (Environment.get_variable ("ELEMENTARY") == null) {
+        // With SYSTEM set, a Granite application as released ones are: the theme and scheme are the system's
+        if (Environment.get_variable ("SYSTEM") != null) {
+            Granite.init ();
+        } else if (Environment.get_variable ("ELEMENTARY") == null) {
             Adw.init ();
             Granite.init ();
             // libadwaita ignores gtk-application-prefer-dark-theme

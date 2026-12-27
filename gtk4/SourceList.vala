@@ -1175,6 +1175,24 @@ public class SourceList : Gtk.Box {
         .source-list-places.dark-scheme levelbar.usage block.empty { background-color: #5a5a5a; }
     """;
 
+    private const string TOKYO_STYLESHEET = """
+        .source-list .badge { border-radius: 0; }
+        .source-list levelbar.usage trough, .source-list levelbar.usage block { border-radius: 0; box-shadow: none; }
+        .source-list-places, .source-list-places listview,
+        .source-list-places.dark-scheme, .source-list-places.dark-scheme listview { background-color: @tokyo_side; }
+        .source-list-places listview row:hover > .source-row:not(.category-row) {
+            background-color: alpha(@tokyo_dim, 0.08);
+        }
+        .source-list-places listview row:selected > .source-row:not(.category-row),
+        .source-list-places listview row > .source-row.drop-into { background-color: alpha(@tokyo_dim, 0.18); }
+        .source-list-places .places-footer { border-top: 1px solid @tokyo_line; background-color: @tokyo_side; }
+        .source-list-places .places-footer button, .source-list-places .places-footer button label {
+            color: @text_color; box-shadow: none; border-radius: 0;
+        }
+        .source-list-places levelbar.usage block.filled { background-color: @tokyo_dim; }
+        .source-list-places levelbar.usage block.empty { background-color: alpha(@tokyo_dim, 0.18); }
+    """;
+
     private static bool stylesheet_added = false;
 
     public virtual signal void item_selected (Item? item) { }
@@ -1342,6 +1360,7 @@ public class SourceList : Gtk.Box {
                 var places = new Gtk.CssProvider ();
                 places.load_from_string (PLACES_STYLESHEET);
                 Gtk.StyleContext.add_provider_for_display (display, places, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+                Tokyo.add_rules (TOKYO_STYLESHEET);
                 stylesheet_added = true;
             }
         }

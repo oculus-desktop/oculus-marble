@@ -35,7 +35,7 @@ foreach major : get_option('granite')
             'marble-' + major,
             widget_sources,
             # GTK 4 only: elementary's source list, for app sidebars, and the view for settings pages
-            files('SourceList.vala', 'HeaderSplit.vala', 'TabBar.vala', 'SettingsView.vala', 'StackSwitcher.vala',
+            files('Tokyo.vala', 'SourceList.vala', 'HeaderSplit.vala', 'TabBar.vala', 'SettingsView.vala', 'StackSwitcher.vala',
                   'FileView.vala', 'EditableLabel.vala', 'FileItem.vala', 'FileCell.vala', 'FileGrid.vala',
                   'FileRows.vala', 'FileList.vala', 'FileColumns.vala',
                   'Breadcrumbs.vala', 'NavigationBar.vala'),

@@ -253,6 +253,15 @@ public abstract class FileRows : Gtk.Widget, FileView {
         }
     """;
 
+    private const string TOKYO_CSS = """
+        .filerows.dark-scheme { background-color: @tokyo_page; }
+        .filerows listview > row:selected { background-color: alpha(@tokyo_dim, 0.18); }
+        .filerows > rubberband, .filerows:not(.dark-scheme) > rubberband {
+            background-color: alpha(@accent_color, 0.15); border: 1px solid alpha(@accent_color, 0.5);
+            border-radius: 0;
+        }
+    """;
+
     static construct {
         var display = Gdk.Display.get_default ();
         if (display != null) {
@@ -260,6 +269,7 @@ public abstract class FileRows : Gtk.Widget, FileView {
             css.load_from_string (CSS);
             Gtk.StyleContext.add_provider_for_display (display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
         }
+        Tokyo.add_rules (TOKYO_CSS);
         // The cell's own looks come with the grid's style sheet
         typeof (FileGrid).class_ref ();
     }

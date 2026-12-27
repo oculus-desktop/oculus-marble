@@ -50,7 +50,10 @@ private class Example : Gtk.Application {
             settings.gtk_hint_font_metrics = false;
         }
         var dark = Environment.get_variable ("SCHEME") == "dark";
-        if (Environment.get_variable ("ELEMENTARY") == null) {
+        // With SYSTEM set, a Granite application as released ones are: the theme and scheme are the system's
+        if (Environment.get_variable ("SYSTEM") != null) {
+            Granite.init ();
+        } else if (Environment.get_variable ("ELEMENTARY") == null) {
             Adw.init ();
             Granite.init ();
             Adw.StyleManager.get_default ().color_scheme = dark ? Adw.ColorScheme.FORCE_DARK

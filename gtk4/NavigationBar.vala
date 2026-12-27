@@ -271,7 +271,64 @@ public class NavigationBar : Gtk.Widget {
         if (display != null) {
             Gtk.StyleContext.add_provider_for_display (display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
         }
+        Tokyo.add_rules (TOKYO_CSS);
     }
+
+    // Laid over the sheet below under Tokyo; one rule here covers every state the sheet below tells apart
+    private const string TOKYO_CSS = """
+        navigationbar, navigationbar.nav-flat { --nav-accent: @accent_color; --nav-ring: alpha(@tokyo_dim, 0.25); }
+        navigationbar .nav-part {
+            background: alpha(@tokyo_dim, 0.04); background-clip: padding-box; border-color: alpha(@tokyo_dim, 0.4);
+            border-radius: 0; box-shadow: none; -gtk-icon-shadow: none; color: @text_color;
+        }
+        navigationbar:backdrop .nav-part { color: alpha(@text_color, 0.6); }
+        navigationbar button.nav-part:hover, navigationbar menubutton.nav-part:hover {
+            background: alpha(@tokyo_dim, 0.08);
+        }
+        navigationbar button.nav-part:checked, navigationbar menubutton.nav-part > button:checked {
+            background: alpha(@tokyo_dim, 0.18); box-shadow: none;
+        }
+        navigationbar button.nav-part:active { background: alpha(@tokyo_dim, 0.22); box-shadow: none; }
+        navigationbar button.nav-part:disabled { color: alpha(@tokyo_dim, 0.4); box-shadow: none; }
+        navigationbar button.nav-part:focus-visible { outline: var(--focus-outline, 1px solid @tokyo_dim); }
+        navigationbar .nav-field { color: @tokyo_dim; }
+        navigationbar .nav-field breadcrumbs, navigationbar .nav-field button, navigationbar .nav-completion {
+            border-radius: 0; color: @text_color;
+        }
+        navigationbar:backdrop .nav-field button, navigationbar:backdrop .nav-field button:backdrop,
+        navigationbar:backdrop .nav-field breadcrumbs { color: alpha(@text_color, 0.6); filter: none; }
+        navigationbar .nav-field button:focus-visible { outline: var(--focus-outline, 1px solid @tokyo_dim); }
+        navigationbar .nav-dim, navigationbar entry.nav-entry > text > placeholder,
+        navigationbar entry.nav-entry > image, navigationbar entry.nav-entry > image:hover { color: @tokyo_dim; }
+        navigationbar .nav-field.editing {
+            background: alpha(@tokyo_dim, 0.08); color: @text_color; border: 1px solid alpha(@tokyo_dim, 0.25);
+            border-radius: 0; box-shadow: none;
+        }
+        navigationbar .nav-field.whole { border-radius: 0; }
+        navigationbar entry.nav-entry > text > selection {
+            background-color: @selected_bg_color; color: @selected_fg_color;
+        }
+        navigationbar .nav-osd {
+            background: @tokyo_card; border: 1px solid @tokyo_line; border-radius: 0; box-shadow: none;
+        }
+        navigationbar .nav-trough { background: alpha(@tokyo_dim, 0.18); border-color: @tokyo_line; border-radius: 0; }
+        navigationbar .nav-fill { background: @accent_color; border-color: @accent_color; border-radius: 0; }
+        navigationbar .nav-line, navigationbar.nav-flat .nav-line { background: @accent_color; }
+        navigationbar .nav-track, navigationbar.nav-flat .nav-track { background: alpha(@tokyo_dim, 0.1); }
+        navigationbar popover.nav-popover > contents {
+            background: @tokyo_card; color: @text_color; border: 1px solid @tokyo_line; border-radius: 0;
+            box-shadow: none;
+        }
+        navigationbar popover.nav-popover list > row:hover, navigationbar popover.nav-popover listview > row:hover,
+        navigationbar popover.nav-popover gridview > child:hover {
+            background: alpha(@tokyo_dim, 0.08); box-shadow: none;
+        }
+        navigationbar popover.nav-popover list > row:selected,
+        navigationbar popover.nav-popover listview > row:selected,
+        navigationbar popover.nav-popover gridview > child:selected {
+            background: alpha(@tokyo_dim, 0.18); box-shadow: none;
+        }
+    """;
 
     // The look is the desktop theme's (elementary's), drawn here because applications run another theme. The greys are
     // fixed, light and dark ("night"); everything coloured is made from the system's accent, which Granite gives as

@@ -109,6 +109,11 @@ public class Breadcrumbs : Gtk.Widget {
         if (display != null) {
             Gtk.StyleContext.add_provider_for_display (display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
         }
+        Tokyo.add_rules ("""
+            breadcrumbs > box:focus-visible {
+                outline: var(--focus-outline, 1px solid @tokyo_dim); border-radius: 0;
+            }
+        """);
     }
 
     private bool _focus_crumbs = false;
@@ -420,7 +425,10 @@ public class Breadcrumbs : Gtk.Widget {
         float height = get_height ();
         bool rtl = get_direction () == Gtk.TextDirection.RTL;
         var colour = get_color ();
-        if (colour.red + colour.green + colour.blue > 1.5f) {
+        if (Tokyo.active) {
+            // A flat line, in either style
+            colour.alpha *= 0.25f;
+        } else if (colour.red + colour.green + colour.blue > 1.5f) {
             // Light text means a dark style, where the lines are cut into the field, not lit on it
             colour = { 0, 0, 0, 0.26f };
         } else {
