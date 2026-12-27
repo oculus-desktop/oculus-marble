@@ -35,7 +35,7 @@ public class StackSwitcher : Object {
                 color: white; font-weight: 600;
             }
             stackswitcher.marble-switcher > button:checked label { color: white; text-shadow: var(--flat-shadow, 0 1px 1px alpha(black, 0.3)); }
-            stackswitcher.marble-switcher > button:focus-visible { outline: 2px solid alpha(@accent_color, 0.5); }
+            stackswitcher.marble-switcher > button:focus-visible { outline: var(--focus-outline, 2px solid alpha(@accent_color, 0.5)); }
         """);
         Gtk.StyleContext.add_provider_for_display (display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
     }
