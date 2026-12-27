@@ -143,13 +143,47 @@ public class FileGrid : Gtk.Widget, FileView {
         }
     }
 
+    private bool _fill_columns = false;
+    /**
+     * With {@link compact}: the columns share the whole width, and a cell's hover and selection fill its column but
+     * for the gap. Names are 6px under the icon and wrapped 10px short of the narrowest tile
+     */
+    public bool fill_columns {
+        get { return _fill_columns; }
+        set {
+            _fill_columns = value;
+            metrics = metrics_for (_zoom_level);
+            restyle ();
+        }
+    }
+
+    private bool _tooltips_on_name = false;
+    /** With {@link name_tooltips}: whether one shows only with the pointer on the name, not anywhere on the cell */
+    public bool tooltips_on_name {
+        get { return _tooltips_on_name; }
+        set {
+            _tooltips_on_name = value;
+            restyle ();
+        }
+    }
+
+    /** What a drag out of the view offers. With ask among them, the right button offers only that */
+    public Gdk.DragAction drag_actions { get; set; default = DRAG_ACTIONS; }
+
+    private bool filling () {
+        return _compact && _fill_columns;
+    }
+
     private FileMetrics metrics_for (int level) {
-        return _compact ? FileMetrics.compact_for_level (level) : FileMetrics.for_level (level);
+        return !_compact ? FileMetrics.for_level (level)
+               : _fill_columns ? FileMetrics.fill_for_level (level) : FileMetrics.compact_for_level (level);
     }
 
     private void configure (FileCell cell) {
         cell.set_common_options (_hover_marks, _name_ellipsize, _name_tooltips, !_theme_style);
-        cell.set_grid_options (_compact, _name_lines);
+        cell.set_grid_options (_compact, _name_lines, filling ());
+        cell.tooltip_on_name = _tooltips_on_name;
+        cell.margin_end = filling () ? metrics.gap : 0;
     }
 
     private void restyle () {
@@ -223,7 +257,15 @@ public class FileGrid : Gtk.Widget, FileView {
         filecell.drop-target:not(.selected) .helper { opacity: 1; filter: grayscale(1) brightness(1.35); }
         filecell:hover .icon,
         filecell.drop-target .icon { filter: brightness(1.2); }
-        /* As the desktop theme's grids: grey under the pointer and when selected, accented when it has the keyboard */
+        /* A Granite application's light style has no accent among the named colours, only as a property */
+        filegrid:not(.dark-scheme) > rubberband {
+            background-color: color-mix(in srgb, var(--accent-color, @accent_color) 15%, transparent);
+            border-color: color-mix(in srgb, var(--accent-color, @accent_color) 50%, transparent);
+        }
+        filegrid.theme-style:not(.dark-scheme) > rubberband {
+            background-color: color-mix(in srgb, var(--accent-color, @accent_color) 25%, transparent);
+            border-color: transparent;
+        }
         filegrid.theme-style filecell { border-radius: 6px; }
         /* The theme's grids have no line at an edge there is more beyond */
         filegrid.theme-style scrolledwindow > undershoot { background: none; box-shadow: none; border: none; }
@@ -294,7 +336,7 @@ public class FileGrid : Gtk.Widget, FileView {
         // Any button, so that the right one can drag too
         var source = new Gtk.DragSource () {
             button = 0,
-            actions = source_actions (Gdk.BUTTON_PRIMARY),
+            actions = source_actions (Gdk.BUTTON_PRIMARY, drag_actions),
             propagation_phase = Gtk.PropagationPhase.CAPTURE
         };
         source.prepare.connect (on_drag_prepare);
@@ -667,6 +709,9 @@ public class FileGrid : Gtk.Widget, FileView {
         for (uint i = 0; i < cells.length; i++) {
             set_margins (cells[i], list_items[cells[i]].position);
         }
+        if (filling ()) {
+            pitch = int.max (pitch, (width - 2 * metrics.margin + metrics.gap) / (int) columns);
+        }
 
         // The list shares its width among the columns, so it is made exactly as wide as they are
         var span = (int) columns * pitch;
@@ -882,7 +927,7 @@ public class FileGrid : Gtk.Widget, FileView {
         if (button == Gdk.BUTTON_MIDDLE) {
             return null;
         }
-        source.actions = source_actions (button);
+        source.actions = source_actions (button, drag_actions);
         var provider = drag_requested ();
         if (provider != null) {
             menu_pending = false;
@@ -968,6 +1013,10 @@ public class FileGrid : Gtk.Widget, FileView {
         double x, y;
         gesture.get_start_point (out x, out y);
         update_band (x + dx, y + dy);
+        // A cell the band began in has a click of its own, which would select it alone on release
+        if (band.visible) {
+            gesture.set_state (Gtk.EventSequenceState.CLAIMED);
+        }
     }
 
     internal void on_drag_end (double dx, double dy) {

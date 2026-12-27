@@ -15,6 +15,12 @@ private class Item : GLib.Object, Marble.FileItem {
         return note;
     }
 
+    public string? tip;
+
+    public string? get_tooltip () {
+        return tip;
+    }
+
     public Item (string name, Marble.FileItemState state = Marble.FileItemState.NONE) {
         this.name = name;
         this.state = state;
@@ -627,6 +633,40 @@ private void test_disposal () {
     assert_null (item_ref.get ());
 }
 
+private void test_fill_columns () {
+    ((Item) f.store.get_item (0)).tip = "folder/item 00";
+    f.grid.compact = true;
+    f.grid.fill_columns = true;
+    f.grid.name_tooltips = true;
+    f.spin ();
+    // Six columns in 808, 12 from the edges and between tiles that share the rest
+    var pitch = (808 - 24 + 12) / 6;
+    var first = f.bounds (0);
+    assert_cmpint ((int) first.origin.x, CompareOperator.EQ, 12);
+    assert_cmpint ((int) first.size.width, CompareOperator.EQ, pitch - 12);
+    assert_cmpint ((int) first.size.height, CompareOperator.EQ, 6 + 64 + 6 + line_height () + 6);
+    assert_cmpint ((int) (f.bounds (5).origin.x - first.origin.x), CompareOperator.EQ, 5 * pitch);
+    var cell = f.grid.get_cell (0);
+    assert_cmpint ((int) cell.get_icon_rect ().origin.x, CompareOperator.EQ, (pitch - 12 - 64) / 2);
+    assert_cmpstr (cell.tooltip_text, CompareOperator.EQ, "folder/item 00");
+
+    assert_false (cell.tooltip_on_name);
+    f.grid.tooltips_on_name = true;
+    assert_true (cell.tooltip_on_name);
+    assert_true (cell.over_name (cell.get_width () / 2, 76 + line_height () / 2));
+    assert_false (cell.over_name (cell.get_width () / 2, 30));
+    assert_false (cell.over_name (2, 76 + line_height () / 2));
+
+    // Narrowing takes a column away rather than being refused
+    f.window.set_default_size (500, 600);
+    f.spin ();
+    assert_cmpint ((int) f.bounds (3).origin.x, CompareOperator.EQ, 12);
+
+    f.grid.fill_columns = false;
+    f.spin ();
+    assert_cmpint ((int) f.bounds (0).size.width, CompareOperator.EQ, 118);
+}
+
 /** A theme that spaces grid views out, as Granite's and libadwaita's do, only more so */
 private void test_theme_spacing () {
     var theme = new Gtk.CssProvider ();
@@ -773,6 +813,7 @@ public int main (string[] args) {
     add ("metrics", (TestFixtureFunc) test_metrics);
     add ("names", (TestFixtureFunc) test_names);
     add ("states", (TestFixtureFunc) test_states);
+    add ("fill-columns", (TestFixtureFunc) test_fill_columns);
     add ("clicks", (TestFixtureFunc) test_clicks);
     add ("hits", (TestFixtureFunc) test_hits);
     add ("keys", (TestFixtureFunc) test_keys);

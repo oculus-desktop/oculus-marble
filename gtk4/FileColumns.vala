@@ -226,6 +226,17 @@ public class FileColumns : Gtk.Widget, FileView {
         }
     }
 
+    private Gdk.DragAction _drag_actions = DRAG_ACTIONS;
+    public Gdk.DragAction drag_actions {
+        get { return _drag_actions; }
+        set {
+            _drag_actions = value;
+            for (uint i = 0; i < columns.length; i++) {
+                columns[i].drag_actions = value;
+            }
+        }
+    }
+
     private bool _blank_unselects = true;
     public bool blank_unselects {
         get { return _blank_unselects; }
@@ -531,6 +542,7 @@ public class FileColumns : Gtk.Widget, FileView {
         column.renamable = _renamable;
         column.user_zoom = _user_zoom;
         column.blank_unselects = _blank_unselects;
+        column.drag_actions = _drag_actions;
         column.row_is_item = _row_is_item;
         column._icon_margin = _icon_margin;
         column._name_spacing = _name_spacing;

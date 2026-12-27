@@ -80,6 +80,12 @@ public class NavigationBar : Gtk.Widget {
      * as tall as they make it. 40 is the shared design's. 0 leaves the header as its theme has it
      */
     public int header_height { get; set; default = HEADER_HEIGHT; }
+    /** Whether there is a button at the start, the bar's own or {@link left_widget} */
+    public bool show_left_button { get; set; default = true; }
+    /** Whether there is a button at the end. Without either, the field alone is the bar */
+    public bool show_right_button { get; set; default = true; }
+    /** Whether a click beside the content, or Ctrl+L, starts editing; {@link start_editing} does in any case */
+    public bool editable { get; set; default = true; }
     public string placeholder { get; set; default = ""; }
     public string search_placeholder { get; set; default = ""; }
     public bool editing { get; private set; default = false; }
@@ -309,6 +315,13 @@ public class NavigationBar : Gtk.Widget {
         }
         navigationbar .nav-start:dir(ltr), navigationbar .nav-end:dir(rtl) { border-radius: 3px 0 0 3px; }
         navigationbar .nav-end:dir(ltr), navigationbar .nav-start:dir(rtl) { border-radius: 0 3px 3px 0; }
+        navigationbar .nav-field.nav-start:dir(ltr), navigationbar .nav-field.nav-end:dir(rtl) {
+            border-left: 1px solid #c8c8c8;
+        }
+        navigationbar .nav-field.nav-end:dir(ltr), navigationbar .nav-field.nav-start:dir(rtl) {
+            border-right: 1px solid #c8c8c8;
+        }
+        navigationbar .nav-field.nav-start.nav-end { border-radius: 3px; }
         navigationbar button.nav-part:disabled { color: #c9c9c9; }
         navigationbar button.nav-part:disabled > image { opacity: 1; filter: none; }
         navigationbar button.nav-part:active, navigationbar button.nav-part:checked {
@@ -467,6 +480,10 @@ public class NavigationBar : Gtk.Widget {
          */
         navigationbar.nav-flat .nav-start:dir(ltr) { border-right-width: 0; }
         navigationbar.nav-flat .nav-field:not(.editing):dir(ltr) { border-left-style: solid; border-left-width: 1px; }
+        /* Where there is no button after the field, it has that edge too */
+        navigationbar.nav-flat .nav-field.nav-end:not(.editing):dir(ltr) {
+            border-right-style: solid; border-right-width: 1px;
+        }
         navigationbar.nav-flat:not(.night) button.nav-part { -gtk-icon-shadow: 0 1px rgba(255, 255, 255, 0.6); }
         navigationbar.nav-flat.night button.nav-part { -gtk-icon-shadow: 0 1px rgba(0, 0, 0, 0.675); }
         navigationbar.nav-flat.night button.nav-part:active { color: #f2f2f2; }
@@ -681,6 +698,8 @@ public class NavigationBar : Gtk.Widget {
                                                   new Gtk.CallbackAction (on_location_shortcut)));
         add_controller (shortcuts);
 
+        notify["show-left-button"].connect (update);
+        notify["show-right-button"].connect (update);
         notify["placeholder"].connect (update);
         notify["root"].connect (on_root_changed);
         notify["header-height"].connect (on_root_changed);
@@ -983,11 +1002,22 @@ public class NavigationBar : Gtk.Widget {
 
     private void update () {
         bool whole = editing && !keep_buttons_while_editing;
-        left_button.visible = !whole && left_widget == null;
+        left_button.visible = !whole && left_widget == null && show_left_button;
         if (left_widget != null) {
-            left_widget.visible = !whole;
+            left_widget.visible = !whole && show_left_button;
         }
-        right_button.visible = !whole;
+        right_button.visible = !whole && show_right_button;
+        // The field takes the ends of a button that is left out
+        if (show_left_button) {
+            field.remove_css_class ("nav-start");
+        } else {
+            field.add_css_class ("nav-start");
+        }
+        if (show_right_button) {
+            field.remove_css_class ("nav-end");
+        } else {
+            field.add_css_class ("nav-end");
+        }
         right_button.icon_name = editing ? "go-jump-symbolic" : loading ? "process-stop-symbolic" : "view-refresh-symbolic";
         right_button.tooltip_text = editing ? _("Go") : loading ? _("Stop") : _("Reload");
         if (right_button.action_name == null) {
@@ -1144,7 +1174,7 @@ public class NavigationBar : Gtk.Widget {
     }
 
     internal void click_field (double x) {
-        if (editing) {
+        if (editing || !editable) {
             return;
         }
         start_editing (null, select_all_on_click);
@@ -1158,7 +1188,11 @@ public class NavigationBar : Gtk.Widget {
 
     // Static: an action made from a method would hold the bar, which holds the action
     private static bool on_location_shortcut (Gtk.Widget widget, Variant? args) {
-        ((NavigationBar) widget).start_editing ();
+        var bar = (NavigationBar) widget;
+        if (!bar.editable) {
+            return false;
+        }
+        bar.start_editing ();
         return true;
     }
 

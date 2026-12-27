@@ -90,6 +90,9 @@ public interface FileView : Gtk.Widget {
     public abstract void reveal_item (FileItem item);
     /** Renames the item the keyboard is on, in place */
     public abstract void rename_selected ();
+    /** What a drag out of the view offers. With ask among them, the right button offers only that */
+    public abstract Gdk.DragAction drag_actions { get; set; }
+
     /** The types a drop may carry. Until this is called, nothing can be dropped */
     public abstract void set_drop_types (Type[] types);
 
@@ -118,11 +121,12 @@ internal bool is_zoom_key (uint keyval) {
     }
 }
 
+internal const Gdk.DragAction DRAG_ACTIONS =
+    Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK | Gdk.DragAction.ASK;
+
 /** What a drag that starts with a button offers: the right one asks what to do when it is let go */
-internal Gdk.DragAction source_actions (uint button) {
-    return button == Gdk.BUTTON_SECONDARY
-        ? Gdk.DragAction.ASK
-        : Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK | Gdk.DragAction.ASK;
+internal Gdk.DragAction source_actions (uint button, Gdk.DragAction allowed) {
+    return button == Gdk.BUTTON_SECONDARY && Gdk.DragAction.ASK in allowed ? Gdk.DragAction.ASK : allowed;
 }
 
 /** The action to answer a source with: one it does not offer becomes asking, where it offers that */

@@ -528,6 +528,26 @@ private void test_bar_rest (Fixture* unused) {
     f.window.destroy ();
 }
 
+private void test_bar_crumbs_only (Fixture* unused) {
+    var f = new Fixture ();
+    f.bar.show_left_button = false;
+    f.bar.show_right_button = false;
+    f.bar.editable = false;
+    spin ();
+    assert_false (f.left ().visible || f.right ().visible);
+    assert_cmpint ((int) bounds (f.field (), f.bar).size.width, CompareOperator.EQ, f.bar.get_width ());
+    f.bar.click_field (300);
+    assert_false (f.bar.editing);
+    // The application may still ask for it
+    f.bar.start_editing ();
+    assert_true (f.bar.editing);
+    f.bar.stop_editing ();
+    f.bar.show_left_button = true;
+    spin ();
+    assert_true (f.left ().visible);
+    f.window.destroy ();
+}
+
 private void test_bar_progress (Fixture* unused) {
     var f = new Fixture ();
     var osd = child (f.bar, 2);
@@ -1048,6 +1068,7 @@ public int main (string[] args) {
     add ("crumbs-input", (TestFixtureFunc) test_crumb_input);
     add ("crumbs-animation", (TestFixtureFunc) test_crumb_animation);
     add ("bar-widths", (TestFixtureFunc) test_widths);
+    add ("bar-crumbs-only", (TestFixtureFunc) test_bar_crumbs_only);
     add ("bar-flat", (TestFixtureFunc) test_bar_flat);
     add ("bar-left-widget", (TestFixtureFunc) test_bar_left_widget);
     add ("bar-toggle", (TestFixtureFunc) test_bar_toggle);

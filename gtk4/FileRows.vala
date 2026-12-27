@@ -92,6 +92,17 @@ public abstract class FileRows : Gtk.Widget, FileView {
     public bool renamable { get; set; default = true; }
     public bool user_zoom { get; set; default = true; }
     public bool blank_unselects { get; set; default = true; }
+    public Gdk.DragAction drag_actions { get; set; default = DRAG_ACTIONS; }
+
+    private bool _reserve_emblems = true;
+    /** Whether rows without emblems keep two emblems' room free after the name, as the others do */
+    public bool reserve_emblems {
+        get { return _reserve_emblems; }
+        set {
+            _reserve_emblems = value;
+            restyle ();
+        }
+    }
     /** Whether a right click anywhere on a row is one on its item, beside the name too */
     public bool row_is_item { get; set; default = false; }
 
@@ -114,6 +125,7 @@ public abstract class FileRows : Gtk.Widget, FileView {
 
     internal void configure (FileCell cell) {
         cell.set_common_options (_hover_marks, _name_ellipsize, _name_tooltips, !_theme_style);
+        cell.reserve_emblems = _reserve_emblems;
         cell.set_row_options (_icon_margin, _name_spacing, row_notes, _folder_arrows);
     }
 
@@ -225,6 +237,16 @@ public abstract class FileRows : Gtk.Widget, FileView {
             border: 1px solid alpha(@accent_color, 0.5);
             border-radius: var(--control-radius, 0.25rem);
         }
+        /* A Granite application's light style has no accent among the named colours, only as a property. The desktop
+           theme's band is filled and has no edge */
+        .filerows:not(.dark-scheme) > rubberband {
+            background-color: color-mix(in srgb, var(--accent-color, @accent_color) 15%, transparent);
+            border-color: color-mix(in srgb, var(--accent-color, @accent_color) 50%, transparent);
+        }
+        .filerows.theme-style:not(.dark-scheme) > rubberband {
+            background-color: color-mix(in srgb, var(--accent-color, @accent_color) 25%, transparent);
+            border-color: transparent;
+        }
         .filerows.theme-style.dark-scheme.keyed:focus-within listview > row:selected.cursor:not(.renaming):not(:backdrop) {
             color: @selected_fg_color;
             background-color: color-mix(in srgb, @selected_fg_color 14%, transparent);
@@ -281,7 +303,7 @@ public abstract class FileRows : Gtk.Widget, FileView {
         // Any button, so that the right one can drag too
         var source = new Gtk.DragSource () {
             button = 0,
-            actions = source_actions (Gdk.BUTTON_PRIMARY),
+            actions = source_actions (Gdk.BUTTON_PRIMARY, drag_actions),
             propagation_phase = Gtk.PropagationPhase.CAPTURE
         };
         source.prepare.connect (on_drag_prepare);
@@ -895,7 +917,7 @@ public abstract class FileRows : Gtk.Widget, FileView {
         if (button == Gdk.BUTTON_MIDDLE) {
             return null;
         }
-        source.actions = source_actions (button);
+        source.actions = source_actions (button, drag_actions);
         var provider = drag_requested ();
         if (provider != null) {
             menu_pending = false;
@@ -995,6 +1017,10 @@ public abstract class FileRows : Gtk.Widget, FileView {
         double x, y;
         gesture.get_start_point (out x, out y);
         update_band (x + dx, y + dy);
+        // The row the band began in has a click of its own, which would select it alone on release
+        if (band.visible) {
+            gesture.set_state (Gtk.EventSequenceState.CLAIMED);
+        }
     }
 
     private void on_drag_end (double dx, double dy) {

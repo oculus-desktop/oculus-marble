@@ -411,7 +411,8 @@ public class FileList : FileRows {
             margin: 0; padding: 3px 8px 3px 9px; min-height: 15px; min-width: 0; border-radius: 0; outline: none;
             border: none; border-bottom: 1px solid #d2d2d2; border-right: 1px solid #dcdcdc; transition: none;
             background: linear-gradient(to bottom, rgb(249.75,249.75,249.75),
-                rgb(247,247,247) 34%, rgb(246,246,246) 36%, rgb(239.75,239.75,239.75));
+                rgb(247,247,247) 34%, rgb(246,246,246) 36%, rgb(243.55,243.55,243.55) 61%,
+                rgb(243.65,243.65,243.65) 66%, rgb(242.95,242.95,242.95) 70%, rgb(239.75,239.75,239.75));
             box-shadow: none;
             color: var(--fg-color, @text_color); line-height: normal; letter-spacing: 0;
         }
@@ -424,7 +425,7 @@ public class FileList : FileRows {
         }
         .filerows.theme-style columnview > header > button sort-indicator { opacity: 0; min-height: 0; }
         .filerows.theme-style.dark-scheme columnview > header > button {
-            padding-top: 3px; padding-bottom: 2px; color: #dadada;
+            padding-top: 2px; padding-bottom: 3px; color: #dadada;
             border-top: 1px solid #4c4c4c; border-bottom-color: #616161; border-right-color: #575757;
             background: linear-gradient(to bottom, rgb(64.5,64.5,64.5), rgb(67,67,67) 30%,
                 rgb(73.3,73.3,73.3));

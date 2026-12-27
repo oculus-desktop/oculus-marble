@@ -132,6 +132,12 @@ text, under the name in the grid and at the end of a row in columns (a list show
 Ctrl and unselecting by a click on blank space; `FileList` and `FileColumns` have `row_is_item`, for a right click
 anywhere on a row to be one on its item.
 
+A compact grid with `fill_columns` shares the whole width among its columns, each tile as wide as its column, with the
+name a little lower and wider; `tooltips_on_name` shows a name's tooltip only over the name. `FileItem.get_tooltip`
+replaces the name in that tooltip. `drag_actions`
+is what a drag out offers (with ask among them, the right button offers only that). `FileList.reserve_emblems = false`
+gives a row without emblems their room for its name.
+
 `-Dexamples=true` builds `tests/file-view-example`; `tests/file-view-shots.py` compares it pixel by
 pixel with a reference file manager (as a Granite 9 application; with `ELEMENTARY=1`, under the elementary stylesheet),
 and `meson test --benchmark` times the views.
@@ -143,7 +149,8 @@ and `meson test --benchmark` times the views.
 from; `start_editing`, `start_search`, `accepted`, `text_edited`), a refresh button that stops while `loading`, and a
 `progress` line. It is drawn as the desktop theme draws linked buttons (27 px, in a 40 px header) under any stylesheet, light and dark, in the system's accent, and widens with the window up to 860. A `Gtk.ListBox` in the suggestions takes the matching row looks. A file manager sets `fill_header` to have the bar take all the room between the header's buttons. The app fills `suggestions.child` and calls
 `show_suggestions`, moves its selection on `suggestion_move`, and offers inline completion with `completion`. Ctrl+L edits
-the address; `keep_buttons_while_editing` and `select_all_on_click = false` give a file manager's behaviour.
+the address; `keep_buttons_while_editing` and `select_all_on_click = false` give a file manager's behaviour. A bar that
+is crumbs only turns off `show_left_button`, `show_right_button` and `editable` (no editing by a click or Ctrl+L).
 
 For a browser: `flat` gives its even colours, 32 px height and popover frame, all the room about the header's centre,
 and a clear icon that leaves the suggestions as they are (without `text_edited`); `progress_line` a thin line along the bottom. `left_widget` puts the app's own widget in the left button's place, `action_button` is the right button (an

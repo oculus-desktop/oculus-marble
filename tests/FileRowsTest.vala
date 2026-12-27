@@ -610,8 +610,9 @@ private void test_list_ask_and_drop_point () {
     assert_cmpstr (seen.hover, CompareOperator.EQ, "%u 500,40 0".printf ((uint) Gdk.DragAction.ASK));
     l.list.on_drop_leave ();
 
-    assert_true (Marble.source_actions (Gdk.BUTTON_SECONDARY) == Gdk.DragAction.ASK);
-    assert_true (Marble.source_actions (Gdk.BUTTON_PRIMARY) == (EVERY | Gdk.DragAction.ASK));
+    assert_true (Marble.source_actions (Gdk.BUTTON_SECONDARY, EVERY | Gdk.DragAction.ASK) == Gdk.DragAction.ASK);
+    assert_true (Marble.source_actions (Gdk.BUTTON_PRIMARY, EVERY | Gdk.DragAction.ASK) == (EVERY | Gdk.DragAction.ASK));
+    assert_true (Marble.source_actions (Gdk.BUTTON_SECONDARY, Gdk.DragAction.COPY) == Gdk.DragAction.COPY);
 }
 
 private void test_list_drop_arguments () {
@@ -1452,6 +1453,20 @@ private void test_columns_theme_options () {
     f.close ();
 }
 
+private void test_emblem_room () {
+    var f = new ListFixture ();
+    var cell = f.list.get_cell (0);
+    assert_true (f.list.reserve_emblems);
+    assert_cmpint ((int) f.list.drag_actions, CompareOperator.EQ, (int) (EVERY | Gdk.DragAction.ASK));
+    var kept = cell.get_name_rect ().size.width;
+    f.list.reserve_emblems = false;
+    f.list.get_cell (0).queue_allocate ();
+    spin ();
+    var whole = f.list.get_cell (0);
+    assert_false (whole.reserve_emblems);
+    assert_cmpfloat (whole.get_name_rect ().size.width, CompareOperator.GE, kept);
+}
+
 private void test_list_choices () {
     var f = new ListFixture ();
     assert_false (f.list.name_tooltips);
@@ -1579,6 +1594,7 @@ public int main (string[] args) {
     add_columns ("folders-first-and-drop-point",
                  (TestFixtureFunc) test_columns_folders_first_and_drop_point);
     add_columns ("selection-open-and-back", (TestFixtureFunc) test_columns_selection_open_and_back);
+    Test.add_func ("/file-list/emblem-room", test_emblem_room);
     add_columns ("surface", (TestFixtureFunc) test_columns_surface);
     add_columns ("disposal", (TestFixtureFunc) test_columns_disposal);
     Test.add_func ("/editable-label/stem", test_stem);

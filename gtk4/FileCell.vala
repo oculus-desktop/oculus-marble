@@ -53,6 +53,14 @@ internal struct FileMetrics {
         return metrics;
     }
 
+    /** Compact cells stretched to share a grid's width; "cell" and "icon_x" are then what each is given */
+    public static FileMetrics fill_for_level (int level) {
+        var metrics = compact_for_level (level);
+        metrics.wrap = metrics.cell - 10;
+        metrics.text_y += 3;
+        return metrics;
+    }
+
     public int helper_x () {
         return helper == 16 ? icon_x - 4 : int.max (MARGIN, icon_x - 12);
     }
@@ -348,16 +356,26 @@ public class FileCell : Gtk.Widget {
 
     public void set_zoom_level (int level) {
         this.level = level;
-        metrics = compact ? FileMetrics.compact_for_level (level) : FileMetrics.for_level (level);
+        metrics = !compact ? FileMetrics.for_level (level)
+                  : fill ? FileMetrics.fill_for_level (level) : FileMetrics.compact_for_level (level);
         helper.pixel_size = metrics.helper;
         refresh ();
     }
 
     /** The grid's choices */
-    internal void set_grid_options (bool compact, int name_lines) {
+    /** A compact cell that takes its column's width, the name further under the icon and wider */
+    private bool fill = false;
+    /** Whether the tooltip waits for the pointer to be over the name */
+    internal bool tooltip_on_name = false;
+
+    internal void set_grid_options (bool compact, int name_lines, bool fill = false) {
         // Asked again for every item a cell is given: only a change is worth drawing again
-        if (compact == this.compact && name_lines == label.lines) {
+        if (compact == this.compact && name_lines == label.lines && fill == this.fill) {
             return;
+        }
+        if (fill != this.fill) {
+            this.fill = fill;
+            halign = fill ? Gtk.Align.FILL : Gtk.Align.START;
         }
         this.compact = compact;
         label.lines = name_lines;
@@ -470,6 +488,17 @@ public class FileCell : Gtk.Widget {
 
     /** The room kept after a row's name; the column view keeps less than the list */
     internal int name_end = ROW_END;
+    /** Whether a row without emblems keeps their places free too */
+    private bool _reserve_emblems = true;
+    internal bool reserve_emblems {
+        get { return _reserve_emblems; }
+        set {
+            if (value != _reserve_emblems) {
+                _reserve_emblems = value;
+                queue_allocate ();
+            }
+        }
+    }
 
     // GTK lays its own options back on the text when a widget is rooted or a setting changes
     public override void system_setting_changed (Gtk.SystemSetting setting) {
@@ -494,7 +523,7 @@ public class FileCell : Gtk.Widget {
     }
 
     private void show_tooltip () {
-        tooltip_text = tooltips && item != null && !placeholder ? item.get_display_name () : null;
+        tooltip_text = tooltips && item != null && !placeholder ? item.get_tooltip () ?? item.get_display_name () : null;
     }
 
     private void toggle_class (string name, bool on) {
@@ -555,7 +584,8 @@ public class FileCell : Gtk.Widget {
             return;
         }
         if (orientation == Gtk.Orientation.HORIZONTAL) {
-            minimum = natural = metrics.cell;
+            // Not the width it was last given, which would keep the view from narrowing
+            minimum = natural = fill ? metrics.icon + 54 : metrics.cell;
             return;
         }
 
@@ -576,7 +606,8 @@ public class FileCell : Gtk.Widget {
         var x = metrics.icon_x + metrics.icon + name_gap ();
         var text_y = (height - label_natural) / 2;
         // Narrow columns give up the emblem places before the name
-        var space = int.max (int.min (width - x - name_end, width - x), int.min (68, width - x));
+        var kept = !reserve_emblems && emblems.length == 0 ? 0 : name_end;
+        var space = int.max (int.min (width - x - kept, width - x), int.min (68, width - x));
         if (arrows || note.visible) {
             // The arrow's place is kept in every row, so that the notes line up
             var end = width - (arrows ? ARROW + ARROW_GAP : ARROW_GAP);
@@ -611,6 +642,10 @@ public class FileCell : Gtk.Widget {
             return;
         }
         var rtl = get_direction () == Gtk.TextDirection.RTL;
+        if (fill) {
+            metrics.cell = width;
+            metrics.icon_x = (width - metrics.icon) / 2;
+        }
         place (icon, get_icon_rect ());
 
         int label_min, label_natural;
@@ -647,6 +682,28 @@ public class FileCell : Gtk.Widget {
         Gtk.Allocation allocation = { (int) rect.origin.x, (int) rect.origin.y,
                                       (int) rect.size.width, (int) rect.size.height };
         child.allocate_size (allocation, -1);
+    }
+
+    public override bool query_tooltip (int x, int y, bool keyboard, Gtk.Tooltip tooltip) {
+        if (tooltip_on_name && !keyboard && !over_name (x, y)) {
+            return false;
+        }
+        return base.query_tooltip (x, y, keyboard, tooltip);
+    }
+
+    /** Whether a point of the cell is on the name's text, not merely in the room for it */
+    internal bool over_name (double x, double y) {
+        var layout = label.get_layout ();
+        Pango.Rectangle logical;
+        layout.get_pixel_extents (null, out logical);
+        Graphene.Rect bounds;
+        if (!label.compute_bounds (this, out bounds)) {
+            return false;
+        }
+        int offset_x, offset_y;
+        label.get_layout_offsets (out offset_x, out offset_y);
+        return x >= bounds.origin.x + offset_x + logical.x && x < bounds.origin.x + offset_x + logical.x + logical.width
+            && y >= bounds.origin.y && y < bounds.origin.y + logical.height;
     }
 
     public override void snapshot (Gtk.Snapshot snapshot) {
