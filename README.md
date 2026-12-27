@@ -109,7 +109,9 @@ offers, the pointer in the view and the modifier state (a handler may leave them
 `Gdk.DragAction.ASK`: a right-button drag offers only that, so while `drag_requested` has a handler a right click on an
 item asks for its menu on release; an answer the source does not offer becomes `ASK`. An `UNAVAILABLE` item is colourless
 and fainter than a `CUT` one, name included. `FileList` and `FileColumns` have `folders_first` (on), and `FileList` emits
-`expanded_changed` (item, expanded). `Marble.FileGrid` takes a `Gtk.SelectionModel` (zoom 0 to 5).
+`expanded_changed` (item, expanded). `single_click_open` (on; all three views) off makes a click select and two clicks
+open. `FileList` emits `sort_changed` (column, direction) when a title is clicked, and hidden columns take no width.
+`FileColumns` has `selection_changed` (folder), `open_folder` (item) and `go_to_parent`. `Marble.FileGrid` takes a `Gtk.SelectionModel` (zoom 0 to 5).
 `Marble.FileList` takes the folder's `GLib.ListModel` and a function giving a folder's children (zoom 0 to 4); add text
 columns with `add_column` (a text function and a sorter), and call `resort` after renames. `Marble.FileColumns` takes the
 same two (zoom 0 to 3), shows the app's widget for one selected file (`set_preview`), and leaves changing its root to the
@@ -133,6 +135,10 @@ the address; `keep_buttons_while_editing` and `select_all_on_click = false` give
 `context_menu_requested`, `drop_hover` and `dropped` by index, the drop signals with the same arguments and `ASK` as the
 file views'. `Marble.SourceList`'s `files_dropped` and `files_inserted` pass the actions, pointer and modifiers too. What a
 crumb or an address means is the app's.
+
+`Marble.SourceList`: `files_hover` says what a drop would do or refuses it, `Item.draggable` pins an item,
+`commit_on_focus_leave` off makes leaving a rename cancel it (`stop_editing` cancels at any time), and `expand_on_select`
+off selects without opening what is collapsed around the item.
 `-Dexamples=true` builds `tests/navigation-example`.
 
 ## One source, two toolkits

@@ -748,6 +748,117 @@ private void test_list_right_drag () {
     assert_cmpstr (l.log, CompareOperator.EQ, "");
 }
 
+private class Reports : Object {
+    public string log = "";
+
+    public void on_sort (Gtk.ColumnViewColumn? column, Gtk.SortType direction) {
+        log += "sort %s %d;".printf (column == null ? "name" : column.title, (int) direction);
+    }
+
+    public void on_selection (Marble.FileItem? folder) {
+        log += "selection %s;".printf (folder == null ? "-" : folder.get_display_name ());
+    }
+
+    public string take () {
+        var taken = log;
+        log = "";
+        return taken;
+    }
+}
+
+private void test_list_sort_changed () {
+    spin ();
+    var seen = new Reports ();
+    l.list.sort_changed.connect (seen.on_sort);
+    var view = (Gtk.ColumnView) l.list.scrolled.child;
+    var size = (Gtk.ColumnViewColumn) view.columns.get_item (1);
+    // Sorting from the application says nothing
+    l.list.sort_by (size, Gtk.SortType.DESCENDING);
+    l.list.sort_by (null);
+    l.list.resort ();
+    assert_cmpstr (seen.take (), CompareOperator.EQ, "");
+    // What a click on a title does
+    view.sort_by_column (size, Gtk.SortType.ASCENDING);
+    assert_cmpstr (seen.take (), CompareOperator.EQ, "sort %s 0;".printf (size.title));
+    view.sort_by_column ((Gtk.ColumnViewColumn) view.columns.get_item (0), Gtk.SortType.DESCENDING);
+    assert_cmpstr (seen.take (), CompareOperator.EQ, "sort name 1;");
+}
+
+private void test_list_double_click_to_open () {
+    spin ();
+    l.list.single_click_open = false;
+    l.log = "";
+    var y = l.list.header_height () + 19;
+    l.list.press (1, 1, 60, y, 0);
+    l.list.release (1, 60, y);
+    l.list.stop_band ();
+    assert_cmpstr (l.log, CompareOperator.EQ, "");
+    assert_cmpstr (l.selected (), CompareOperator.EQ, "folder a,");
+    l.list.motion (60, y);
+    assert_null (l.list.cursor);
+    l.list.press (1, 2, 60, y, 0);
+    l.list.release (1, 60, y);
+    assert_cmpstr (l.log, CompareOperator.EQ, "open folder a false;");
+}
+
+private void test_list_hidden_columns () {
+    spin ();
+    var view = (Gtk.ColumnView) l.list.scrolled.child;
+    var name = (Gtk.ColumnViewColumn) view.columns.get_item (0);
+    var before = name.fixed_width;
+    var extra = l.list.add_column ("Extra", text_of_nothing);
+    extra.visible = false;
+    var other = l.list.add_column ("Other", text_of_nothing);
+    other.visible = false;
+    spin ();
+    // Hidden columns take nothing from the names
+    assert_cmpint (name.fixed_width, CompareOperator.EQ, before);
+    extra.visible = true;
+    spin ();
+    assert_cmpint (name.fixed_width, CompareOperator.LT, before);
+}
+
+private string text_of_nothing (Marble.FileItem item) {
+    return "";
+}
+
+private void test_columns_selection_open_and_back () {
+    var seen = new Reports ();
+    c.columns.selection_changed.connect (seen.on_selection);
+    var travel = (Item) c.store.get_item (0);
+    var tickets = (Item) travel.items.get_item (0);
+    c.click (0, 3, 60);
+    assert_true ("selection -;" in seen.take ());
+    assert_false (c.columns.open_folder ((Item) c.store.get_item (3)));
+    assert_false (c.columns.open_folder (tickets));
+    assert_false (c.columns.go_to_parent ());
+    assert_true (c.columns.open_folder (travel));
+    spin ();
+    assert_true (c.columns.open_folder (tickets));
+    spin ();
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 3);
+    assert_true (c.columns.folder == tickets);
+    // Already open: the keyboard goes there
+    assert_true (c.columns.open_folder (travel));
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 3);
+    assert_true (c.columns.folder == travel);
+    assert_true (c.columns.go_to_parent ());
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 1);
+    assert_null (c.columns.folder);
+    seen.take ();
+    c.columns.columns[0].model.select_item (5, true);
+    assert_cmpstr (seen.take (), CompareOperator.EQ, "selection -;");
+
+    c.columns.single_click_open = false;
+    c.click (0, 0, 60);
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 1);
+    c.click (0, 0, 60, 19, 0, 1, 2);
+    assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 2);
+    assert_false (c.columns.columns[1].single_click_open);
+    c.columns.single_click_open = true;
+    assert_true (c.columns.columns[1].single_click_open);
+}
+
 private void test_list_drag_and_drop () {
     var source = new Gtk.DragSource ();
     assert_null (l.list.on_drag_prepare (source, 500, 40));
@@ -1195,6 +1306,9 @@ public int main (string[] args) {
     add_list ("expanded-changed", (TestFixtureFunc) test_list_expanded_changed);
     add_list ("folders-first", (TestFixtureFunc) test_list_folders_first);
     add_list ("right-drag", (TestFixtureFunc) test_list_right_drag);
+    add_list ("sort-changed", (TestFixtureFunc) test_list_sort_changed);
+    add_list ("double-click-to-open", (TestFixtureFunc) test_list_double_click_to_open);
+    add_list ("hidden-columns", (TestFixtureFunc) test_list_hidden_columns);
     add_list ("rename", (TestFixtureFunc) test_list_rename);
     add_list ("rtl-and-states", (TestFixtureFunc) test_list_rtl_and_states);
     add_list ("disposal", (TestFixtureFunc) test_list_disposal);
@@ -1204,6 +1318,7 @@ public int main (string[] args) {
     add_columns ("pane-and-separators", (TestFixtureFunc) test_columns_pane_and_separators);
     add_columns ("folders-first-and-drop-point",
                  (TestFixtureFunc) test_columns_folders_first_and_drop_point);
+    add_columns ("selection-open-and-back", (TestFixtureFunc) test_columns_selection_open_and_back);
     add_columns ("surface", (TestFixtureFunc) test_columns_surface);
     add_columns ("disposal", (TestFixtureFunc) test_columns_disposal);
     Test.add_func ("/editable-label/stem", test_stem);

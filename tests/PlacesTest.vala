@@ -338,6 +338,79 @@ private void test_files () {
                    "%u 7,9 %u".printf ((uint) Gdk.DragAction.ASK, (uint) Gdk.ModifierType.ALT_MASK));
 }
 
+private class Hover : Object {
+    public Gdk.DragAction answer = 0;
+    public string seen = "";
+
+    public Gdk.DragAction on_hover (Marble.SourceList.Item item, int index, File[] files, Gdk.DragAction offered) {
+        seen = "%s %d %d %u".printf (item.name, index, files.length, (uint) offered);
+        return answer;
+    }
+}
+
+private void test_files_hover () {
+    var f = new Fixture ();
+    // With nothing to say, a source that only moves is not turned away
+    assert_cmpint (f.list.drag_at (f.documents, 4, null, Gdk.DragAction.MOVE), CompareOperator.EQ,
+                   Gdk.DragAction.MOVE);
+    assert_cmpint (f.list.drag_at (f.documents, 4, null, Gdk.DragAction.LINK), CompareOperator.EQ,
+                   Gdk.DragAction.LINK);
+    var every = Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK;
+    var hover = new Hover ();
+    f.list.files_hover.connect (hover.on_hover);
+    // Refused: nothing lights and nothing can be dropped
+    assert_cmpint (f.list.drag_at (f.documents, 4, null), CompareOperator.EQ, 0);
+    assert_false (row_of (f.list, "Documents").has_css_class ("drop-into"));
+    assert_cmpint (row_of (f.list, "Documents").margin_bottom, CompareOperator.EQ, 0);
+    assert_false (f.list.finish_drop (file_list (), Gdk.DragAction.COPY));
+    assert_cmpstr (hover.seen, CompareOperator.EQ, "Documents -1 0 %u".printf ((uint) every));
+
+    hover.answer = Gdk.DragAction.MOVE;
+    assert_cmpint (f.list.drag_at (f.documents, 4, null), CompareOperator.EQ, Gdk.DragAction.MOVE);
+    assert_true (row_of (f.list, "Documents").has_css_class ("drop-into"));
+    // Below it: into the section, after it
+    assert_cmpint (f.list.drag_at (f.documents, 20, null), CompareOperator.EQ, Gdk.DragAction.MOVE);
+    assert_cmpstr (hover.seen, CompareOperator.EQ, "Bookmarks 2 0 %u".printf ((uint) every));
+    // An answer the source does not offer
+    assert_cmpint (f.list.drag_at (f.documents, 4, null, Gdk.DragAction.COPY), CompareOperator.EQ, 0);
+    assert_cmpint (f.list.drag_at (f.documents, 4, null, Gdk.DragAction.ASK), CompareOperator.EQ, Gdk.DragAction.ASK);
+}
+
+private void test_pinned_rename_and_selection () {
+    var f = new Fixture ();
+    assert_nonnull (f.list.drag_content_of (f.music));
+    f.music.draggable = false;
+    assert_null (f.list.drag_content_of (f.music));
+
+    // Leaving a name being edited keeps it, unless told otherwise
+    foreach (var keep in new bool[] { true, false }) {
+        f.documents.name = "Documents";
+        f.list.commit_on_focus_leave = keep;
+        wait ();
+        assert_true (f.list.start_editing_item (f.documents));
+        wait ();
+        var entry = (Gtk.Entry) find (row_of (f.list, "Documents"), "entry");
+        entry.text = "Typed";
+        f.window.set_focus (null);
+        wait ();
+        assert_false (f.list.editing);
+        assert_cmpstr (f.documents.name, CompareOperator.EQ, keep ? "Typed" : "Documents");
+    }
+
+    // Selecting inside a closed section without opening it
+    f.storage.expanded = false;
+    wait ();
+    f.list.expand_on_select = false;
+    f.list.selected = f.disk;
+    wait ();
+    assert_true (f.list.selected == f.disk);
+    assert_false (f.storage.expanded);
+    f.list.selected = null;
+    f.list.expand_on_select = true;
+    f.list.selected = f.disk;
+    assert_true (f.storage.expanded);
+}
+
 private void test_drop_target () {
     var f = new Fixture ();
     var view = find (f.list, "listview");
@@ -473,6 +546,8 @@ public int main (string[] args) {
     Test.add_func ("/places/reorder", test_reorder);
     Test.add_func ("/places/files", test_files);
     Test.add_func ("/places/drop-target", test_drop_target);
+    Test.add_func ("/places/files-hover", test_files_hover);
+    Test.add_func ("/places/pinned-rename-selection", test_pinned_rename_and_selection);
     Test.add_func ("/places/move-child", test_move_child);
     Test.add_func ("/places/freed", test_source_list_is_freed);
     Test.add_func ("/header-split/follows-the-layout", test_header_split);

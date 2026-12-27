@@ -75,6 +75,8 @@ public class FileGrid : Gtk.Widget, FileView {
     /** The right button is down on an item, which may yet be dragged */
     private bool menu_pending = false;
 
+    public bool single_click_open { get; set; default = true; }
+
     class construct {
         set_css_name ("filegrid");
     }
@@ -673,12 +675,12 @@ public class FileGrid : Gtk.Widget, FileView {
             select_range (position);
         } else if (n_press == 2) {
             // A folder's name has already opened it
-            if (hit != FileHit.NAME) {
+            if (hit != FileHit.NAME || !single_click_open) {
                 activated (item_at (position), false);
             }
         } else {
             press_done = false;
-            if (!model.is_selected (position) && hit != FileHit.NAME) {
+            if (!model.is_selected (position) && (hit != FileHit.NAME || !single_click_open)) {
                 select (position);
             }
         }
@@ -697,7 +699,7 @@ public class FileGrid : Gtk.Widget, FileView {
         press_done = true;
         int position;
         var hit = hit_test (x, y, out position);
-        if (position == press_position && hit == FileHit.NAME && press_hit == FileHit.NAME) {
+        if (single_click_open && position == press_position && hit == FileHit.NAME && press_hit == FileHit.NAME) {
             activated (item_at (position), false);
         }
     }
@@ -724,7 +726,7 @@ public class FileGrid : Gtk.Widget, FileView {
         if (position >= 0 && hit != FileHit.HELPER) {
             var cell = cell_at (position);
             var bottom = cell.get_name_rect ();
-            if (is_folder (cell) && local (cell, x, y).y < bottom.origin.y + bottom.size.height) {
+            if (single_click_open && is_folder (cell) && local (cell, x, y).y < bottom.origin.y + bottom.size.height) {
                 name = "pointer";
             }
         }

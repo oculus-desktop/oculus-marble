@@ -53,6 +53,11 @@ public interface FileView : Gtk.Widget {
     public signal bool dropped (FileItem? item, Value value, Gdk.DragAction offered, double x, double y,
                                 Gdk.ModifierType state);
 
+    /**
+     * Whether one click on a folder's icon or name opens it (the default). When off, that click selects, and two open.
+     */
+    public abstract bool single_click_open { get; set; }
+
     /** From 0 (smallest) */
     public abstract int zoom_level { get; set; }
 

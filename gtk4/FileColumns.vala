@@ -27,6 +27,7 @@ internal class FileColumn : FileRows {
     public signal void open_requested (FileItem item);
     public signal void left ();
     public signal void picked ();
+    public signal void selected_changed ();
 
     public FileColumn (FileItem? folder, GLib.ListModel items, Gtk.Sorter sorter) {
         Object ();
@@ -88,6 +89,7 @@ internal class FileColumn : FileRows {
     internal override void on_selection_changed (uint position, uint n_items) {
         base.on_selection_changed (position, n_items);
         picked ();
+        selected_changed ();
     }
 
     internal override void model_changed (uint removed, uint position, uint added) {
@@ -159,6 +161,20 @@ public class FileColumns : Gtk.Widget, FileView {
 
     /** The deepest open folder changed; null is the root */
     public signal void folder_opened (FileItem? folder);
+
+    /** The selection of a column changed; folder is that column's, null for the root's */
+    public signal void selection_changed (FileItem? folder);
+
+    private bool _single_click_open = true;
+    public bool single_click_open {
+        get { return _single_click_open; }
+        set {
+            _single_click_open = value;
+            for (uint i = 0; i < columns.length; i++) {
+                columns[i].single_click_open = value;
+            }
+        }
+    }
 
     /** Shown in place of the column of a folder that has nothing in it */
     public string empty_text { get; set; default = "This folder is empty"; }
@@ -348,6 +364,7 @@ public class FileColumns : Gtk.Widget, FileView {
     private void push (FileItem? folder, GLib.ListModel items) {
         var column = new FileColumn (folder, items, order);
         column.zoom_level = _zoom_level;
+        column.single_click_open = _single_click_open;
         column.set_drop_types (drop_types);
         column.activated.connect (on_activated);
         column.context_menu_requested.connect (on_menu);
@@ -360,6 +377,7 @@ public class FileColumns : Gtk.Widget, FileView {
         column.open_requested.connect (on_open);
         column.left.connect (on_left);
         column.picked.connect (on_picked);
+        column.selected_changed.connect (on_column_selection);
         var separator = new Gtk.Separator (Gtk.Orientation.VERTICAL);
         // Under the message for an empty folder
         column.insert_before (strip, empty);
@@ -378,6 +396,7 @@ public class FileColumns : Gtk.Widget, FileView {
             var column = columns[columns.length - 1];
             var separator = separators[separators.length - 1];
             column.picked.disconnect (on_picked);
+            column.selected_changed.disconnect (on_column_selection);
             column.open_requested.disconnect (on_open);
             column.left.disconnect (on_left);
             columns.remove_index (columns.length - 1);
@@ -435,6 +454,46 @@ public class FileColumns : Gtk.Widget, FileView {
         truncate (index);
         update_pane ();
         folder_opened (columns[index - 1].folder);
+    }
+
+    private void on_column_selection (FileColumn column) {
+        selection_changed (column.folder);
+    }
+
+    /**
+     * Opens the column of a folder that is shown in one of the columns, closing any deeper ones, and puts the keyboard
+     * there. False when no column shows the item or it has no children.
+     */
+    public bool open_folder (FileItem item) {
+        if (!(FileItemState.FOLDER in item.get_state ())) {
+            return false;
+        }
+        for (int i = (int) columns.length - 1; i >= 0; i--) {
+            var model = columns[i].model;
+            for (uint j = 0; j < model.get_n_items (); j++) {
+                if (model.get_item (j) != item) {
+                    continue;
+                }
+                if (i + 1 < columns.length && columns[i + 1].folder == item) {
+                    columns[i + 1].focus_view ();
+                    active = i + 1;
+                } else {
+                    on_open (columns[i], item);
+                }
+                return i + 1 < columns.length && columns[i + 1].folder == item;
+            }
+        }
+        return false;
+    }
+
+    /** Closes the column the keyboard is in and any deeper, as Left does. False in the first column */
+    public bool go_to_parent () {
+        var column = active_column ();
+        if (index_of (column) <= 0) {
+            return false;
+        }
+        on_left (column);
+        return true;
     }
 
     /** A column's selection changed: what was opened from it may no longer go with it */

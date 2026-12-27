@@ -104,15 +104,23 @@ private class TextCell : Gtk.Widget {
         unbind ();
         this.item = item;
         item.changed.connect (refresh);
-        label.margin_end = column.margin_end;
+        column.margin_changed.connect (on_margin);
+        on_margin ();
         refresh ();
     }
 
     public void unbind () {
         if (item != null) {
             item.changed.disconnect (refresh);
+            if (column != null) {
+                column.margin_changed.disconnect (on_margin);
+            }
             item = null;
         }
+    }
+
+    private void on_margin () {
+        label.margin_end = column.margin_end;
     }
 
     private void refresh () {
@@ -125,7 +133,15 @@ private class ListColumn : GLib.Object {
     public Gtk.ColumnViewColumn column;
     public bool align_end;
     public int min_width;
-    public int margin_end = 15;
+    private int _margin_end = 15;
+    public int margin_end {
+        get { return _margin_end; }
+        set {
+            _margin_end = value;
+            margin_changed ();
+        }
+    }
+    public signal void margin_changed ();
     public int widest = 0;
     private long longest = 0;
     private FileTextFunc func;
@@ -238,6 +254,12 @@ public class FileList : FileRows {
     private GenericArray<ListColumn> columns = new GenericArray<ListColumn> ();
     private HashTable<Gtk.TreeListRow, Gtk.ListItem> rows = new HashTable<Gtk.TreeListRow, Gtk.ListItem> (null, null);
     private bool setting_width = false;
+    private bool sorting = false;
+    private unowned Gtk.ColumnViewColumn? sorted_column = null;
+    private Gtk.SortType sorted_direction = Gtk.SortType.ASCENDING;
+
+    /** A click on a title changed the sorting; column is null for the names', as in {@link sort_by} */
+    public signal void sort_changed (Gtk.ColumnViewColumn? column, Gtk.SortType direction);
     /** The name column's width once the user has set it */
     internal int name_width = 0;
 
@@ -275,6 +297,8 @@ public class FileList : FileRows {
         watch_model (selection);
         view.model = selection;
         view.sort_by_column (name_column, Gtk.SortType.ASCENDING);
+        sorted_column = name_column;
+        view.sorter.changed.connect (on_sorter_changed);
 
         init_view (view);
         spread_titles (view.get_first_child ());
@@ -346,16 +370,28 @@ public class FileList : FileRows {
     public Gtk.ColumnViewColumn add_column (string title, owned FileTextFunc text, Gtk.Sorter? sorter = null,
                                             bool align_end = false, int min_width = 0) {
         var column = new ListColumn (title, (owned) text, sorter, align_end, min_width);
-        // The last column's text stays further from the edge
-        if (columns.length > 0) {
-            columns[columns.length - 1].margin_end = 3;
-        }
-        column.margin_end = 15;
         columns.add (column);
+        set_margins ();
+        column.column.notify["visible"].connect (on_column_visible);
         view.append_column (column.column);
         spread_titles (view.get_first_child ());
         on_tree_changed (0, 1, tree.get_n_items ());
         return column.column;
+    }
+
+    // The last column there to be seen keeps its text further from the edge
+    private void set_margins () {
+        var last = true;
+        for (int i = (int) columns.length - 1; i >= 0; i--) {
+            var visible = columns[i].column.visible;
+            columns[i].margin_end = visible && last ? 15 : 3;
+            last = last && !visible;
+        }
+    }
+
+    private void on_column_visible () {
+        set_margins ();
+        queue_resize ();
     }
 
     // The sort arrow belongs at a column's far end, which takes a title that fills the room before it
@@ -373,7 +409,23 @@ public class FileList : FileRows {
 
     /** Sorts by a column, as a click on its title does; null is the name column */
     public void sort_by (Gtk.ColumnViewColumn? column, Gtk.SortType direction = Gtk.SortType.ASCENDING) {
+        sorting = true;
         view.sort_by_column (column ?? name_column, direction);
+        sorting = false;
+        sorted_column = column ?? name_column;
+        sorted_direction = direction;
+    }
+
+    private void on_sorter_changed (Gtk.SorterChange change) {
+        var sorter = (Gtk.ColumnViewSorter) view.sorter;
+        unowned var column = sorter.primary_sort_column;
+        var direction = sorter.primary_sort_order;
+        if (sorting || column == null || (column == sorted_column && direction == sorted_direction)) {
+            return;
+        }
+        sorted_column = column;
+        sorted_direction = direction;
+        sort_changed (column == name_column ? null : column, direction);
     }
 
     /** Sorts again, after items have changed in ways that move them */
@@ -449,15 +501,24 @@ public class FileList : FileRows {
     public override void size_allocate (int width, int height, int baseline) {
         var widths = new int[columns.length];
         var others = 0;
+        // Hidden columns take no room
+        var last = -1;
+        for (int i = 0; i < widths.length; i++) {
+            if (columns[i].column.visible) {
+                last = i;
+            }
+        }
         for (int i = 0; i < widths.length; i++) {
             var column = columns[i];
-            var last = i == widths.length - 1;
-            widths[i] = int.max (column.min_width, column.widest + (last ? 30 : 6));
+            if (!column.column.visible) {
+                continue;
+            }
+            widths[i] = int.max (column.min_width, column.widest + (i == last ? 30 : 6));
             others += widths[i];
         }
         var name = name_width > 0 ? name_width : int.max (NAME_MIN, width - others);
-        if (widths.length > 0) {
-            widths[widths.length - 1] += int.max (0, width - others - name);
+        if (last >= 0) {
+            widths[last] += int.max (0, width - others - name);
         } else {
             name = int.max (name, width);
         }
@@ -466,7 +527,7 @@ public class FileList : FileRows {
             name_column.fixed_width = name;
         }
         for (int i = 0; i < widths.length; i++) {
-            if (columns[i].column.fixed_width != widths[i]) {
+            if (columns[i].column.visible && columns[i].column.fixed_width != widths[i]) {
                 columns[i].column.fixed_width = widths[i];
             }
         }
@@ -494,6 +555,7 @@ public class FileList : FileRows {
         view.model = null;
         // The application's functions, which may well hold something that holds the view
         for (uint i = 0; i < columns.length; i++) {
+            columns[i].column.notify["visible"].disconnect (on_column_visible);
             view.remove_column (columns[i].column);
         }
         columns.length = 0;

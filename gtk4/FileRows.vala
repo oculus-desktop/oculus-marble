@@ -53,6 +53,8 @@ public abstract class FileRows : Gtk.Widget, FileView {
     private int drop_position = -1;
     /** The right button is down on an item, which may yet be dragged */
     private bool menu_pending = false;
+
+    public bool single_click_open { get; set; default = true; }
     private uint spring = 0;
 
     internal EditableLabel? editor;
@@ -717,7 +719,9 @@ public abstract class FileRows : Gtk.Widget, FileView {
             select_range (position);
         } else if (n_press == 2) {
             // The first click on a folder's icon or name has opened it already
-            if (!is_folder (position) || !on_item (hit) || reactivates_folder ()) {
+            if (!single_click_open && is_folder (position) && on_item (hit)) {
+                open_folder (position);
+            } else if (!is_folder (position) || !on_item (hit) || reactivates_folder ()) {
                 activated (item_at (position), false);
             }
         } else {
@@ -746,7 +750,8 @@ public abstract class FileRows : Gtk.Widget, FileView {
         press_done = true;
         int position;
         var hit = hit_test (x, y, out position);
-        if (position == press_position && on_item (hit) && on_item (press_hit) && is_folder (position)) {
+        if (single_click_open && position == press_position && on_item (hit) && on_item (press_hit)
+            && is_folder (position)) {
             open_folder (position);
         }
     }
@@ -763,7 +768,7 @@ public abstract class FileRows : Gtk.Widget, FileView {
     internal void motion (double x, double y) {
         int position;
         var hit = hit_test (x, y, out position);
-        set_cursor_from_name (on_item (hit) && is_folder (position) ? "pointer" : null);
+        set_cursor_from_name (single_click_open && on_item (hit) && is_folder (position) ? "pointer" : null);
     }
 
     internal Gdk.ContentProvider? on_drag_prepare (Gtk.DragSource source, double x, double y) {

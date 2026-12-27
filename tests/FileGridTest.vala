@@ -532,6 +532,24 @@ private class GridDropSeen : Object {
     }
 }
 
+private void test_double_click_to_open () {
+    f.grid.single_click_open = false;
+    var r = f.bounds (1);
+    var name = f.grid.get_cell (1).get_name_rect ();
+    var x = r.origin.x + name.origin.x + name.size.width / 2;
+    var y = r.origin.y + name.origin.y + 3;
+    f.log = "";
+    f.grid.press (1, 1, x, y, 0);
+    f.grid.release (1, x, y);
+    assert_false ("open" in f.log);
+    assert_true (f.model.is_selected (1));
+    f.grid.on_motion (x, y);
+    assert_null (f.grid.cursor);
+    f.grid.press (1, 2, x, y, 0);
+    f.grid.release (1, x, y);
+    assert_true ("open 1 false;" in f.log);
+}
+
 private void on_renamed (Marble.FileItem item, string name) {
     f.log += "rename %d %s;".printf (f.position_of (item), name);
 }
@@ -672,6 +690,7 @@ public int main (string[] args) {
     add ("wheel-and-scroll", (TestFixtureFunc) test_wheel_and_scroll);
     add ("rubberband", (TestFixtureFunc) test_rubberband);
     add ("drag-and-drop", (TestFixtureFunc) test_drag_and_drop);
+    add ("double-click-to-open", (TestFixtureFunc) test_double_click_to_open);
     add ("rename", (TestFixtureFunc) test_rename);
     add ("model-and-direction", (TestFixtureFunc) test_model_and_direction);
     add ("disposal", (TestFixtureFunc) test_disposal);

@@ -239,6 +239,12 @@ public class SourceList : Gtk.Box {
         public bool drop_target { get; set; default = false; }
 
         /**
+         * Whether the item can be dragged to another place, where its parent allows sorting at all. Turn it off for
+         * one that is pinned.
+         */
+        public bool draggable { get; set; default = true; }
+
+        /**
          * Whether files dropped just below the item are to be added to the list there, see
          * {@link Marble.SourceList.files_inserted}.
          */
@@ -742,7 +748,7 @@ public class SourceList : Gtk.Box {
             entry.activate.connect (commit_editing);
 
             var focus = new Gtk.EventControllerFocus ();
-            focus.leave.connect (commit_editing);
+            focus.leave.connect (on_focus_left);
             entry.add_controller (focus);
 
             var key = new Gtk.EventControllerKey ();
@@ -764,6 +770,10 @@ public class SourceList : Gtk.Box {
             if (row != null) {
                 row.item.action_activated ();
             }
+        }
+
+        private void on_focus_left () {
+            finish_editing (list.commit_on_focus_leave);
         }
 
         private void commit_editing () {
@@ -1171,6 +1181,15 @@ public class SourceList : Gtk.Box {
                                       Gdk.ModifierType state);
 
     /**
+     * What dropping files here would do, asked while they hover: onto ''item'' when ''index'' is -1, otherwise into
+     * ''item'' (an {@link Marble.SourceList.ExpandableItem}) as its child number ''index''. files may still be empty.
+     * Return 0 to refuse: nothing is then highlighted. An action the source does not offer becomes
+     * {@link Gdk.DragAction.ASK} where it offers that. With no handler, the first offered of copy, move, link and ask.
+     */
+    public signal Gdk.DragAction files_hover (Item item, int index, File[] files, Gdk.DragAction offered, double x,
+                                              double y, Gdk.ModifierType state);
+
+    /**
      * Files were dropped below an item whose {@link Marble.SourceList.Item.insert_after} is set, to be added to
      * ''parent'' as its child number ''index'', e.g. as bookmarks.
      */
@@ -1240,7 +1259,7 @@ public class SourceList : Gtk.Box {
     public Item? selected {
         get { return _selected; }
         set {
-            if (value != null && value.parent != null) {
+            if (expand_on_select && value != null && value.parent != null) {
                 value.parent.expand_with_parents ();
             }
 
@@ -1248,6 +1267,18 @@ public class SourceList : Gtk.Box {
             apply_selection (value, true);
         }
     }
+
+    /**
+     * Whether moving the focus away from a name being edited keeps what was typed. When off, leaving cancels, and only
+     * Enter keeps it. {@link stop_editing} cancels at any time.
+     */
+    public bool commit_on_focus_leave { get; set; default = true; }
+
+    /**
+     * Whether setting {@link selected} opens the collapsed sections and folders around the item. When off the item is
+     * selected where it is, out of sight until they are opened.
+     */
+    public bool expand_on_select { get; set; default = true; }
 
     private Pango.EllipsizeMode _ellipsize_mode = Pango.EllipsizeMode.END;
     public Pango.EllipsizeMode ellipsize_mode {
@@ -1389,7 +1420,7 @@ public class SourceList : Gtk.Box {
 
     private bool can_reorder (Item item) {
         var sortable = item.parent as SourceListSortable;
-        return drag_and_drop && sortable != null && sortable.allow_dnd_sorting ();
+        return item.draggable && drag_and_drop && sortable != null && sortable.allow_dnd_sorting ();
     }
 
     /** The row under a point of the list, the room for a drop line under it included */
@@ -1479,7 +1510,9 @@ public class SourceList : Gtk.Box {
     }
 
     /** What a drag over a row, at a height of it, would do; 0 for nothing */
-    private Gdk.DragAction drag_over (RowWidget? widget, double y, Item? dragged, Gdk.DragAction offered) {
+    private Gdk.DragAction drag_over (RowWidget? widget, double y, Item? dragged, Gdk.DragAction offered,
+                                      File[] files = {}, double list_x = 0, double list_y = 0,
+                                      Gdk.ModifierType state = 0) {
         if (widget == null) {
             clear_drop ();
         } else if (widget != spot.gap_row || y < widget.get_height ()) {
@@ -1491,9 +1524,46 @@ public class SourceList : Gtk.Box {
             return 0;
         }
 
-        var action = dragged != null ? Gdk.DragAction.MOVE : Gdk.DragAction.COPY;
-        // A source that only lets the user be asked
-        return (action & offered) == 0 && (offered & Gdk.DragAction.ASK) != 0 ? Gdk.DragAction.ASK : action;
+        if (dragged != null) {
+            // A source that only lets the user be asked
+            return (offered & Gdk.DragAction.MOVE) == 0 && (offered & Gdk.DragAction.ASK) != 0
+                ? Gdk.DragAction.ASK
+                : Gdk.DragAction.MOVE;
+        }
+
+        var action = files_action (files, offered, list_x, list_y, state);
+        if (action == 0) {
+            clear_drop ();
+        }
+
+        return action;
+    }
+
+    // What dropping files on the spot shown would do, which the application may say
+    private Gdk.DragAction files_action (File[] files, Gdk.DragAction offered, double x, double y,
+                                         Gdk.ModifierType state) {
+        if (!Signal.has_handler_pending (this, Signal.lookup ("files-hover", typeof (SourceList)), 0, false)) {
+            Gdk.DragAction[] preferred = {
+                Gdk.DragAction.COPY, Gdk.DragAction.MOVE, Gdk.DragAction.LINK, Gdk.DragAction.ASK
+            };
+            foreach (var choice in preferred) {
+                if ((offered & choice) != 0) {
+                    return choice;
+                }
+            }
+
+            return 0;
+        }
+
+        Graphene.Point point = {};
+        list_view.compute_point (this, { (float) x, (float) y }, out point);
+        var action = files_hover (spot.into ?? spot.parent, spot.into != null ? -1 : spot.index, files, offered,
+                                  point.x, point.y, state);
+        if (action != 0 && (action & offered) == 0) {
+            action = (offered & Gdk.DragAction.ASK) != 0 ? Gdk.DragAction.ASK : 0;
+        }
+
+        return action;
     }
 
     private Gdk.DragAction on_drag_motion (Gtk.DropTarget target, double x, double y) {
@@ -1514,9 +1584,18 @@ public class SourceList : Gtk.Box {
             dragged = ((DraggedItem) value.get_object ()).item;
         }
 
+        File[] files = {};
+        if (value != null && value.holds (typeof (Gdk.FileList))) {
+            var list = (Gdk.FileList*) value.get_boxed ();
+            foreach (var file in list->get_files ()) {
+                files += file;
+            }
+        }
+
         var drop = target.get_current_drop ();
         return drag_over (widget, point.y, dragged,
-                          drop != null ? drop.actions : Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK);
+                          drop != null ? drop.actions : Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
+                          files, x, y, target.get_current_event_state ());
     }
 
     private bool on_drop (Gtk.DropTarget target, Value value, double x, double y) {
@@ -1529,9 +1608,10 @@ public class SourceList : Gtk.Box {
 
     // What a drag over an item's row, at a height of it, would do; for the tests, as a drag cannot be made there
     internal Gdk.DragAction drag_at (Item item, double y, Item? dragged,
-                                     Gdk.DragAction offered = Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK) {
+                                     Gdk.DragAction offered = Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
+                                     File[] files = {}) {
         flush ();
-        return drag_over (widgets[item], y, dragged, offered);
+        return drag_over (widgets[item], y, dragged, offered, files);
     }
 
     internal bool finish_drop (Value value, Gdk.DragAction actions, double x = 0, double y = 0,
@@ -1837,11 +1917,11 @@ public class SourceList : Gtk.Box {
             item_selected (null);
         } else if (item.selectable && !(item is ExpandableItem && depth_of (item) == 0)) {
             int position = index_of (item);
-            if (position < 0) {
+            if (position < 0 && expand_on_select) {
                 return;
             }
 
-            if (scroll) {
+            if (scroll && position >= 0) {
                 list_view.scroll_to (position, Gtk.ListScrollFlags.NONE, null);
             }
 
