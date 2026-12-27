@@ -8,6 +8,7 @@
 private class Item : GLib.Object, Marble.FileItem {
     public string name;
     public Marble.FileItemState state;
+    public string date = "";
     public string[] emblems = {};
     public GLib.ListStore? items;
     public bool tagged;
@@ -859,6 +860,54 @@ private void test_columns_selection_open_and_back () {
     assert_true (c.columns.columns[1].single_click_open);
 }
 
+private string date_of (Marble.FileItem item) {
+    var text = ((Item) item).date;
+    return text != "" ? text : "Jan 15 2026";
+}
+
+private int text_width (Gtk.Widget widget, string text) {
+    int width;
+    widget.create_pango_layout (text).get_pixel_size (out width, null);
+    return width;
+}
+
+/** The columns at 808, with GTK 3's widths for size and type: a date that got shorter does not keep its room */
+private void test_list_widths_shrink () {
+    var store = make_folder ();
+    var item = (Item) store.get_item (2);
+    item.date = "Wednesday, January 14 2026";
+    var list = new Marble.FileList (store, no_folders);
+    list.add_column ("Size", text_of_nothing, null, true, 62);
+    list.add_column ("Type", text_of_nothing, null, false, 156);
+    list.add_column ("Modified", date_of, null, true);
+    var window = new Gtk.Window () { child = list, decorated = false };
+    window.set_default_size (808, 600);
+    window.present ();
+    spin (300);
+    var view = (Gtk.ColumnView) list.scrolled.child;
+    var name = (Gtk.ColumnViewColumn) view.columns.get_item (0);
+    var modified = (Gtk.ColumnViewColumn) view.columns.get_item (3);
+    var wide = text_width (list, item.date) + 30;
+    assert_cmpint (modified.fixed_width, CompareOperator.EQ, wide);
+    assert_cmpint (name.fixed_width, CompareOperator.EQ, 808 - 62 - 156 - wide);
+
+    // Changed in place, as when a file's details arrive
+    item.date = "";
+    item.changed ();
+    spin (300);
+    var narrow = text_width (list, "Jan 15 2026") + 30;
+    assert_cmpint (modified.fixed_width, CompareOperator.EQ, narrow);
+    assert_cmpint (name.fixed_width, CompareOperator.EQ, 808 - 62 - 156 - narrow);
+
+    // And for one that is not on screen, at the next sort
+    var far = (Item) store.get_item (29);
+    far.date = "Wednesday, January 14 2026";
+    list.resort ();
+    spin (300);
+    assert_cmpint (modified.fixed_width, CompareOperator.EQ, wide);
+    window.destroy ();
+}
+
 private void test_list_drag_and_drop () {
     var source = new Gtk.DragSource ();
     assert_null (l.list.on_drag_prepare (source, 500, 40));
@@ -1300,6 +1349,7 @@ public int main (string[] args) {
     add_list ("sorting", (TestFixtureFunc) test_list_sorting);
     add_list ("rubberband", (TestFixtureFunc) test_list_rubberband);
     Test.add_func ("/list/drop-arguments", test_list_drop_arguments);
+    Test.add_func ("/list/widths-shrink", test_list_widths_shrink);
     add_list ("drag-and-drop", (TestFixtureFunc) test_list_drag_and_drop);
     add_list ("ask-and-drop-point", (TestFixtureFunc) test_list_ask_and_drop_point);
     add_list ("states-look-apart", (TestFixtureFunc) test_list_states_look_apart);

@@ -103,7 +103,7 @@ private class TextCell : Gtk.Widget {
     public void bind (FileItem item) {
         unbind ();
         this.item = item;
-        item.changed.connect (refresh);
+        item.changed.connect (on_item_changed);
         column.margin_changed.connect (on_margin);
         on_margin ();
         refresh ();
@@ -111,7 +111,7 @@ private class TextCell : Gtk.Widget {
 
     public void unbind () {
         if (item != null) {
-            item.changed.disconnect (refresh);
+            item.changed.disconnect (on_item_changed);
             if (column != null) {
                 column.margin_changed.disconnect (on_margin);
             }
@@ -121,6 +121,11 @@ private class TextCell : Gtk.Widget {
 
     private void on_margin () {
         label.margin_end = column.margin_end;
+    }
+
+    private void on_item_changed () {
+        refresh ();
+        column.text_changed ();
     }
 
     private void refresh () {
@@ -142,6 +147,8 @@ private class ListColumn : GLib.Object {
         }
     }
     public signal void margin_changed ();
+    /** A shown item changed, so the widest text may be another */
+    public signal void text_changed ();
     public int widest = 0;
     private long longest = 0;
     private FileTextFunc func;
@@ -254,6 +261,8 @@ public class FileList : FileRows {
     private GenericArray<ListColumn> columns = new GenericArray<ListColumn> ();
     private HashTable<Gtk.TreeListRow, Gtk.ListItem> rows = new HashTable<Gtk.TreeListRow, Gtk.ListItem> (null, null);
     private bool setting_width = false;
+    /** The texts are to be measured again before the columns are next given their widths */
+    private bool stale_widths = false;
     private bool sorting = false;
     private unowned Gtk.ColumnViewColumn? sorted_column = null;
     private Gtk.SortType sorted_direction = Gtk.SortType.ASCENDING;
@@ -373,6 +382,7 @@ public class FileList : FileRows {
         columns.add (column);
         set_margins ();
         column.column.notify["visible"].connect (on_column_visible);
+        column.text_changed.connect (remeasure);
         view.append_column (column.column);
         spread_titles (view.get_first_child ());
         on_tree_changed (0, 1, tree.get_n_items ());
@@ -431,6 +441,23 @@ public class FileList : FileRows {
     /** Sorts again, after items have changed in ways that move them */
     public void resort () {
         order.changed (Gtk.SorterChange.DIFFERENT);
+        remeasure ();
+    }
+
+    // A text may have become shorter, or the font another: the widths are not to stay at the widest there ever was
+    private void remeasure () {
+        stale_widths = true;
+        queue_resize ();
+    }
+
+    public override void map () {
+        base.map ();
+        remeasure ();
+    }
+
+    public override void css_changed (Gtk.CssStyleChange change) {
+        base.css_changed (change);
+        remeasure ();
     }
 
     public void set_expanded (FileItem item, bool expanded) {
@@ -477,18 +504,20 @@ public class FileList : FileRows {
                 columns[c].forget ();
             }
         }
-        if (columns.length > 0) {
-            for (uint i = position; i < position + added && i < n; i++) {
-                var item = (FileItem) tree.get_row (i).item;
-                if (item is PlaceholderItem) {
-                    continue;
-                }
-                for (uint c = 0; c < columns.length; c++) {
-                    columns[c].consider (item, this);
-                }
+        consider_rows (position, uint.min (position + added, n));
+        queue_resize ();
+    }
+
+    private void consider_rows (uint from, uint to) {
+        for (uint i = from; i < to && columns.length > 0; i++) {
+            var item = (FileItem) tree.get_row (i).item;
+            if (item is PlaceholderItem) {
+                continue;
+            }
+            for (uint c = 0; c < columns.length; c++) {
+                columns[c].consider (item, this);
             }
         }
-        queue_resize ();
     }
 
     private void on_name_width () {
@@ -499,6 +528,14 @@ public class FileList : FileRows {
     }
 
     public override void size_allocate (int width, int height, int baseline) {
+        // In a very large folder the widths only grow: measuring it all again is not worth it
+        if (stale_widths && tree.get_n_items () < 5000) {
+            for (uint c = 0; c < columns.length; c++) {
+                columns[c].forget ();
+            }
+            consider_rows (0, tree.get_n_items ());
+        }
+        stale_widths = false;
         var widths = new int[columns.length];
         var others = 0;
         // Hidden columns take no room
@@ -556,6 +593,7 @@ public class FileList : FileRows {
         // The application's functions, which may well hold something that holds the view
         for (uint i = 0; i < columns.length; i++) {
             columns[i].column.notify["visible"].disconnect (on_column_visible);
+            columns[i].text_changed.disconnect (remeasure);
             view.remove_column (columns[i].column);
         }
         columns.length = 0;
