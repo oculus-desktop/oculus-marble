@@ -123,6 +123,11 @@ public abstract class FileRows : Gtk.Widget, FileView {
             background-color: var(--selected-bg-color, @selected_bg_color);
             color: var(--selected-fg-color, @text_color);
         }
+        /* The dark desktop theme's content colour and the grey of its selected rows */
+        .filerows.dark-scheme { background-color: #3a3a3a; }
+        .filerows.dark-scheme listview > row:selected {
+            background-color: color-mix(in srgb, var(--fg-color, @text_color) 11.7%, transparent);
+        }
         .filerows filecell { color: inherit; }
         .filerows treeexpander > indent { min-width: 15px; -gtk-icon-size: 15px; }
         .filerows treeexpander > expander {
@@ -754,6 +759,11 @@ public abstract class FileRows : Gtk.Widget, FileView {
             && is_folder (position)) {
             open_folder (position);
         }
+    }
+
+    public override void css_changed (Gtk.CssStyleChange change) {
+        base.css_changed (change);
+        follow_scheme (this);
     }
 
     /** Whether items can be dragged out at all */

@@ -891,6 +891,18 @@ private void test_list_widths_shrink () {
     assert_cmpint (modified.fixed_width, CompareOperator.EQ, wide);
     assert_cmpint (name.fixed_width, CompareOperator.EQ, 808 - 62 - 156 - wide);
 
+    // Padding with wide spaces takes no room
+    item.date = "\u2003 Jan 15 2026\u2003";
+    item.changed ();
+    spin (300);
+    assert_cmpint (modified.fixed_width, CompareOperator.EQ, text_width (list, "Jan 15 2026") + 30);
+    item.date = "\u2003";
+    item.changed ();
+    spin (300);
+    item.date = "Wednesday, January 14 2026";
+    item.changed ();
+    spin (300);
+
     // Changed in place, as when a file's details arrive
     item.date = "";
     item.changed ();
@@ -905,6 +917,47 @@ private void test_list_widths_shrink () {
     list.resort ();
     spin (300);
     assert_cmpint (modified.fixed_width, CompareOperator.EQ, wide);
+    window.destroy ();
+}
+
+/** The colour of one pixel of a widget, as #rrggbb */
+private string pixel (Gtk.Widget widget, int x, int y) {
+    var snapshot = new Gtk.Snapshot ();
+    new Gtk.WidgetPaintable (widget).snapshot (snapshot, widget.get_width (), widget.get_height ());
+    var area = Graphene.Rect ();
+    area.init (x, y, 1, 1);
+    var texture = widget.get_native ().get_renderer ().render_texture (snapshot.free_to_node (), area);
+    var downloader = new Gdk.TextureDownloader (texture);
+    downloader.set_format (Gdk.MemoryFormat.R8G8B8A8);
+    size_t stride;
+    var data = downloader.download_bytes (out stride).get_data ();
+    return "#%02x%02x%02x".printf (data[0], data[1], data[2]);
+}
+
+private void test_dark_colours () {
+    var light = new Gtk.CssProvider ();
+    light.load_from_string (".filerows, filecolumns { color: #ffffff; }");
+    var list = new Marble.FileList (make_folder (), no_folders);
+    var columns = new Marble.FileColumns (make_folder (), no_folders);
+    var box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { homogeneous = true };
+    box.append (list);
+    box.append (columns);
+    var window = new Gtk.Window () { child = box, decorated = false };
+    window.set_default_size (808, 600);
+    window.present ();
+    spin (300);
+    assert_false (list.has_css_class ("dark-scheme"));
+    Gtk.StyleContext.add_provider_for_display (Gdk.Display.get_default (), light,
+                                               Gtk.STYLE_PROVIDER_PRIORITY_USER);
+    spin (300);
+    assert_true (list.has_css_class ("dark-scheme"));
+    assert_cmpstr (pixel (list, 390, 500), CompareOperator.EQ, "#3a3a3a");
+    assert_cmpstr (pixel (columns, 100, 500), CompareOperator.EQ, "#3a3a3a");
+    assert_cmpstr (pixel (columns, 360, 500), CompareOperator.EQ, "#333333");
+    Gtk.StyleContext.remove_provider_for_display (Gdk.Display.get_default (), light);
+    spin (300);
+    assert_false (list.has_css_class ("dark-scheme"));
+    assert_false (columns.has_css_class ("dark-scheme"));
     window.destroy ();
 }
 
@@ -1350,6 +1403,7 @@ public int main (string[] args) {
     add_list ("rubberband", (TestFixtureFunc) test_list_rubberband);
     Test.add_func ("/list/drop-arguments", test_list_drop_arguments);
     Test.add_func ("/list/widths-shrink", test_list_widths_shrink);
+    Test.add_func ("/list/dark-colours", test_dark_colours);
     add_list ("drag-and-drop", (TestFixtureFunc) test_list_drag_and_drop);
     add_list ("ask-and-drop-point", (TestFixtureFunc) test_list_ask_and_drop_point);
     add_list ("states-look-apart", (TestFixtureFunc) test_list_states_look_apart);

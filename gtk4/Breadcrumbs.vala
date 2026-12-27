@@ -333,7 +333,12 @@ public class Breadcrumbs : Gtk.Widget {
         float height = get_height ();
         bool rtl = get_direction () == Gtk.TextDirection.RTL;
         var colour = get_color ();
-        colour.alpha *= 0.22f;
+        if (colour.red + colour.green + colour.blue > 1.5f) {
+            // Light text means a dark style, where the lines are cut into the field, not lit on it
+            colour = { 0, 0, 0, 0.26f };
+        } else {
+            colour.alpha *= 0.22f;
+        }
         var stroke = new Gsk.Stroke (1);
         foreach (unowned var part in parts) {
             int from = rtl ? width - part.clip_end : part.clip_start;

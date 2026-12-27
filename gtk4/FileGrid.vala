@@ -110,6 +110,7 @@ public class FileGrid : Gtk.Widget, FileView {
         }
         filecell > label { line-height: normal; letter-spacing: 0; }
         filegrid { background-color: var(--bg-level-1, @base_color); }
+        filegrid.dark-scheme { background-color: #3a3a3a; }
         filegrid scrolledwindow, filegrid gridview { background: none; box-shadow: none; }
         filegrid gridview > child,
         filegrid gridview > child:selected,
@@ -235,6 +236,11 @@ public class FileGrid : Gtk.Widget, FileView {
             scrolled = null;
         }
         base.dispose ();
+    }
+
+    public override void css_changed (Gtk.CssStyleChange change) {
+        base.css_changed (change);
+        follow_scheme (this);
     }
 
     /** The types a drop may carry. Until this is called, nothing can be dropped */

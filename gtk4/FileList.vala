@@ -164,8 +164,18 @@ private class ListColumn : GLib.Object {
         column = new Gtk.ColumnViewColumn (title, factory) { sorter = sorter };
     }
 
+    /** The text without white space around it: a padded one would widen the column by what cannot be seen */
     public string text_of (FileItem item) {
-        return func (item);
+        var text = func (item);
+        int start = 0, end = text.length;
+        unichar c;
+        for (int next = 0; text.get_next_char (ref next, out c) && c.isspace ();) {
+            start = next;
+        }
+        for (int before = end; end > start && text.get_prev_char (ref before, out c) && c.isspace ();) {
+            end = before;
+        }
+        return text.substring (start, end - start);
     }
 
     public void forget () {
@@ -175,7 +185,7 @@ private class ListColumn : GLib.Object {
 
     /** Takes an item into account. Only texts about as long as the longest so far are worth measuring */
     public void consider (FileItem item, Gtk.Widget widget) {
-        var text = func (item);
+        var text = text_of (item);
         long length = text.char_count ();
         if (length + 2 < longest) {
             return;
@@ -342,6 +352,12 @@ public class FileList : FileRows {
         }
         .filerows columnview > header > button:hover, .filerows columnview > header > button:active {
             background: none;
+        }
+        .filerows.dark-scheme columnview > header { background: #444444; }
+        .filerows.dark-scheme columnview > header > button {
+            color: #dadada; background-image: linear-gradient(#474747, #414141);
+            border-bottom-color: #242424; border-right-color: #232323; border-left-color: #232323;
+            box-shadow: inset 0 1px #525252, inset 0 -1px #474747;
         }
         .filerows columnview > header > button > box, .filerows columnview > header > button:hover > box,
         .filerows columnview > header > button:active > box {

@@ -233,6 +233,9 @@ public class FileColumns : Gtk.Widget, FileView {
         filecolumns label.empty {
             background-color: var(--bg-level-1, @base_color); font-size: 16pt; font-weight: 300;
         }
+        filecolumns.dark-scheme { background-color: #333333; }
+        filecolumns.dark-scheme separator { background: #151515; }
+        filecolumns.dark-scheme label.empty { background-color: #3a3a3a; }
         /* The sideways indicator is a thin line over what is shown, thicker under the pointer to be taken hold of */
         filecolumns > scrolledwindow > scrollbar.horizontal,
         filecolumns > scrolledwindow > scrollbar.horizontal > range,
@@ -310,6 +313,11 @@ public class FileColumns : Gtk.Widget, FileView {
             scrolled = null;
         }
         base.dispose ();
+    }
+
+    public override void css_changed (Gtk.CssStyleChange change) {
+        base.css_changed (change);
+        follow_scheme (this);
     }
 
     public override void unrealize () {

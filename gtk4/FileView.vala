@@ -95,6 +95,19 @@ internal Gdk.DragAction asked (Gdk.DragAction action, Gdk.DragAction offered) {
     return action != 0 && (action & offered) == 0 && (offered & Gdk.DragAction.ASK) != 0 ? Gdk.DragAction.ASK : action;
 }
 
+/** Marks a view "dark-scheme" while its text is light, whichever way the application asked for a dark style */
+internal void follow_scheme (Gtk.Widget widget) {
+    var color = widget.get_color ();
+    bool dark = color.red + color.green + color.blue > 1.5f;
+    if (dark != widget.has_css_class ("dark-scheme")) {
+        if (dark) {
+            widget.add_css_class ("dark-scheme");
+        } else {
+            widget.remove_css_class ("dark-scheme");
+        }
+    }
+}
+
 /** The rubberband, drawn by the theme */
 private class Rubberband : Gtk.Widget {
     class construct {
