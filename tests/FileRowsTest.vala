@@ -1021,6 +1021,25 @@ private void test_list_rename () {
     l.store.remove (4);
     spin ();
     assert_null (l.list.editor);
+    // The keyboard moving elsewhere commits, and takes the field away only once GTK is done moving it
+    l.log = "";
+    l.list.select (2);
+    l.list.rename_selected ();
+    ((Gtk.Entry) l.list.editor.get_first_child ()).text = "left";
+    l.list.focus_view ();
+    spin ();
+    assert_null (l.list.editor);
+    assert_cmpstr (l.log, CompareOperator.EQ, "rename item 00 left;");
+    // So does another window taking the keyboard
+    l.log = "";
+    l.list.rename_selected ();
+    ((Gtk.Entry) l.list.editor.get_first_child ()).text = "away";
+    var another = new Gtk.Window () { child = new Gtk.Button () };
+    another.present ();
+    spin (500);
+    assert_null (l.list.editor);
+    assert_cmpstr (l.log, CompareOperator.EQ, "rename item 00 away;");
+    another.destroy ();
 }
 
 private void test_list_rtl_and_states () {
@@ -1361,6 +1380,8 @@ private void test_editable_label () {
         assert_cmpstr (field.text, CompareOperator.EQ, "name.txt");
         // Leaving the field gives the name, once
         other.grab_focus ();
+        spin ();
+        assert_cmpint (commits, CompareOperator.EQ, 1);
         field.commit ();
         field.cancel ();
         assert_cmpint (commits, CompareOperator.EQ, 1);

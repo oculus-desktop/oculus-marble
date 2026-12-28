@@ -1060,6 +1060,9 @@ public int main (string[] args) {
     Log.set_always_fatal (LogLevelFlags.LEVEL_ERROR | LogLevelFlags.LEVEL_CRITICAL);
     Adw.init ();
     Granite.init ();
+    // The tests switch between light and dark through libadwaita, which only its own theme follows. Some versions of
+    // Granite pick another one as they start
+    Gtk.Settings.get_default ().gtk_theme_name = "Adwaita-empty";
     Gtk.Settings.get_default ().gtk_enable_animations = false;
     Gtk.Settings.get_default ().gtk_font_name = "Inter 9";
 

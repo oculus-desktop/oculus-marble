@@ -101,7 +101,7 @@ if get_option('granite').contains('9')
                     '--vapidir', meson.project_build_root() / 'gtk4', '--pkg', 'marble-9'],
     )
     test('ask-legacy-9', find_program('bash'), args: [files('ask-legacy-test.sh'), legacy9, meson.current_source_dir(),
-         meson.project_build_root() / 'core', meson.project_build_root() / 'gtk4'], timeout: 60)
+         meson.project_build_root() / 'core', meson.project_build_root() / 'gtk4'], timeout: 60, is_parallel: false)
     finalize9 = executable(
         'ask-finalize-test9',
         'AskFinalizeTest.vala',
@@ -110,7 +110,7 @@ if get_option('granite').contains('9')
                     '--vapidir', meson.project_build_root() / 'gtk4', '--pkg', 'marble-9'],
     )
     test('ask-finalize-9', find_program('bash'), args: [files('ask-legacy-test.sh'), finalize9, meson.current_source_dir(),
-         meson.project_build_root() / 'core', meson.project_build_root() / 'gtk4'], env: finalize_env, timeout: 90)
+         meson.project_build_root() / 'core', meson.project_build_root() / 'gtk4'], env: finalize_env, timeout: 90, is_parallel: false)
 endif
 if get_option('granite').contains('6')
     legacy6 = executable(
@@ -121,7 +121,7 @@ if get_option('granite').contains('6')
                     '--vapidir', meson.project_build_root() / 'gtk3', '--pkg', 'marble-6'],
     )
     test('ask-legacy-6', find_program('bash'), args: [files('ask-legacy-test.sh'), legacy6, meson.current_source_dir(),
-         meson.project_build_root() / 'core', meson.project_build_root() / 'gtk3'], timeout: 60)
+         meson.project_build_root() / 'core', meson.project_build_root() / 'gtk3'], timeout: 60, is_parallel: false)
     finalize6 = executable(
         'ask-finalize-test6',
         'AskFinalizeTest.vala',
@@ -130,7 +130,7 @@ if get_option('granite').contains('6')
                     '--vapidir', meson.project_build_root() / 'gtk3', '--pkg', 'marble-6'],
     )
     test('ask-finalize-6', find_program('bash'), args: [files('ask-legacy-test.sh'), finalize6, meson.current_source_dir(),
-         meson.project_build_root() / 'core', meson.project_build_root() / 'gtk3'], env: finalize_env, timeout: 90)
+         meson.project_build_root() / 'core', meson.project_build_root() / 'gtk3'], env: finalize_env, timeout: 90, is_parallel: false)
 endif
 
 # The source list needs a display; skipped without one
@@ -142,7 +142,7 @@ if get_option('granite').contains('9')
         vala_args: ['--vapidir', meson.project_build_root() / 'core', '--pkg', 'marble-core-1',
                     '--vapidir', meson.project_build_root() / 'gtk4', '--pkg', 'marble-9', '--pkg', 'gtk4'],
     )
-    test('source-list-9', source_list_test)
+    test('source-list-9', source_list_test, is_parallel: false)
 endif
 
 # Settings pages with tabs and search; needs a display
@@ -155,7 +155,7 @@ if get_option('granite').contains('9')
                     '--vapidir', meson.project_build_root() / 'gtk4', '--pkg', 'marble-9'],
     )
     test('settings-view-9', find_program('bash'), args: [files('ask-legacy-test.sh'), settings_view_test,
-         meson.current_source_dir(), meson.project_build_root() / 'core', meson.project_build_root() / 'gtk4'], timeout: 90)
+         meson.current_source_dir(), meson.project_build_root() / 'core', meson.project_build_root() / 'gtk4'], timeout: 90, is_parallel: false)
 endif
 
 # The header bar colours: no display needed
@@ -180,7 +180,7 @@ if get_option('granite').contains('9')
                     '--vapidir', meson.project_build_root() / 'gtk4', '--pkg', 'marble-9'],
     )
     test('flat-9', find_program('bash'), args: [files('ask-legacy-test.sh'), flat_test,
-         meson.current_source_dir(), meson.project_build_root() / 'core', meson.project_build_root() / 'gtk4'], timeout: 90)
+         meson.current_source_dir(), meson.project_build_root() / 'core', meson.project_build_root() / 'gtk4'], timeout: 90, is_parallel: false)
 endif
 
 # Each widget vapi brings the packages it refers to

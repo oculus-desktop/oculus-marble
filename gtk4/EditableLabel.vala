@@ -19,6 +19,7 @@ public class EditableLabel : Gtk.Widget {
     private Gtk.TextView? view;
     private Gtk.Widget child;
     private bool done = false;
+    private uint leaving = 0;
 
     public string text {
         owned get {
@@ -88,12 +89,16 @@ public class EditableLabel : Gtk.Widget {
         keys.key_pressed.connect (on_key);
         add_controller (keys);
         var focus = new Gtk.EventControllerFocus ();
-        focus.leave.connect (commit);
+        focus.leave.connect (on_focus_left);
         add_controller (focus);
     }
 
     public override void dispose () {
         done = true;
+        if (leaving != 0) {
+            Source.remove (leaving);
+            leaving = 0;
+        }
         if (child != null) {
             child.unparent ();
             child = null;
@@ -137,6 +142,17 @@ public class EditableLabel : Gtk.Widget {
             ref ();
             committed (text);
             unref ();
+        }
+    }
+
+    // GTK is still walking up from the field here: a handler that took it away now would cut that walk short
+    private void on_focus_left () {
+        if (!done && leaving == 0) {
+            leaving = Idle.add_full (Priority.HIGH, () => {
+                leaving = 0;
+                commit ();
+                return Source.REMOVE;
+            });
         }
     }
 
