@@ -1044,6 +1044,24 @@ private void test_disposal (Fixture* unused) {
     assert_null (crumbs.get ());
 }
 
+// A window closed while the address is being edited, with the bar still in it, as quitting does
+private void drop_editing_fixture (out WeakRef bar, out WeakRef window) {
+    var f = new Fixture ();
+    f.bar.start_editing ();
+    spin ();
+    bar = WeakRef (f.bar);
+    window = WeakRef (f.window);
+    f.window.destroy ();
+}
+
+private void test_disposal_editing (Fixture* unused) {
+    WeakRef bar, window;
+    drop_editing_fixture (out bar, out window);
+    spin ();
+    assert_null (window.get ());
+    assert_null (bar.get ());
+}
+
 private void tear_down (Fixture* fixture) {
 }
 
@@ -1095,5 +1113,6 @@ public int main (string[] args) {
     add ("bar-completion", (TestFixtureFunc) test_bar_completion);
     add ("bar-go-and-header", (TestFixtureFunc) test_bar_go_and_header);
     add ("bar-disposal", (TestFixtureFunc) test_disposal);
+    add ("bar-disposal-editing", (TestFixtureFunc) test_disposal_editing);
     return Test.run ();
 }

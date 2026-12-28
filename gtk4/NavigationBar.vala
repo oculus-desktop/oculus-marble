@@ -256,7 +256,8 @@ public class NavigationBar : Gtk.Widget {
     private int needed = FIELD_WIDTH;
     private uint fit_idle = 0;
     private WeakRef previous_focus;
-    private Gtk.Root? watched_root = null;
+    /* Unowned: a window that is destroyed lets go of us only once nothing holds it */
+    private unowned Gtk.Root? watched_root = null;
     private string? header_style = null;
     private Gtk.GestureClick? outside = null;
 
