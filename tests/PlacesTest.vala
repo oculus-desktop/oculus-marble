@@ -496,6 +496,14 @@ private void test_tab_bar_lined () {
     manager.color_scheme = Adw.ColorScheme.FORCE_DARK;
     Marble.style_tab_bar (bar, Marble.TabStyle.LINED);
     assert_true (bar.has_css_class ("marble-lined"));
+    // The close button goes to the side the window's is on
+    var settings = bar.get_settings ();
+    var layout = settings.gtk_decoration_layout;
+    settings.gtk_decoration_layout = "close:maximize";
+    assert_true (bar.inverted);
+    settings.gtk_decoration_layout = ":minimize,maximize,close";
+    assert_false (bar.inverted);
+    settings.gtk_decoration_layout = layout;
     bar.view = view;
     var pinned = view.append_pinned (new Gtk.Label ("pinned"));
     pinned.icon = new ThemedIcon ("text-html-symbolic");

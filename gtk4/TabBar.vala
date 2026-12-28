@@ -18,6 +18,9 @@ private const string TOKYO_TAB_CSS = """
         border-color: transparent;
     }
     tabbar.marble-tabs widget.left, tabbar.marble-tabs widget.right { background: none; }
+    tabbar.marble-tabs .end-action button:disabled, tabbar.marble-tabs .end-action button:disabled image {
+        color: alpha(@text_color, 0.45);
+    }
     tabbar.marble-tabs tabbox > separator { background: @tokyo_line; box-shadow: none; }
 """;
 
@@ -145,7 +148,10 @@ private const string LINED_TAB_CSS = """
 public enum TabStyle {
     /** A file manager's */
     PLAIN,
-    /** A browser's: lines under the header bar and between tabs, and narrow pinned tabs */
+    /**
+     * A browser's: lines under the header bar and between tabs, narrow pinned tabs, and the close button on the side
+     * of the window's own
+     */
     LINED
 }
 
@@ -159,8 +165,10 @@ private class TabBarFollower : Object {
         this.bar = WeakRef (bar);
         // Methods, so that the connections end with this object
         Adw.StyleManager.get_default ().notify["dark"].connect (on_dark_changed);
+        bar.get_settings ().notify["gtk-decoration-layout"].connect (on_layout_changed);
         bar.notify["view"].connect (on_view_changed);
         update_scheme ();
+        update_close_side ();
         watch_view ();
     }
 
@@ -172,6 +180,10 @@ private class TabBarFollower : Object {
 
     private void on_dark_changed (ParamSpec pspec) {
         update_scheme ();
+    }
+
+    private void on_layout_changed (Object object, ParamSpec pspec) {
+        update_close_side ();
     }
 
     private void on_view_changed (Object object, ParamSpec pspec) {
@@ -189,6 +201,19 @@ private class TabBarFollower : Object {
         } else {
             widget.remove_css_class ("dark-scheme");
         }
+    }
+
+    // An inverted bar has the close button at each tab's start. A lined bar puts it at the end when the window's
+    // close button is on the right.
+    private void update_close_side () {
+        var widget = (Adw.TabBar?) bar.get ();
+        if (widget == null || !widget.has_css_class ("marble-lined")) {
+            return;
+        }
+
+        var layout = widget.get_settings ().gtk_decoration_layout ?? "";
+        var colon = layout.index_of_char (':');
+        widget.inverted = colon < 0 || !("close" in layout.substring (colon + 1));
     }
 
     private void watch_view () {
@@ -248,7 +273,8 @@ private static bool tab_css_added = false;
 
 /**
  * Gives an Adw.TabBar a file manager's tabs: a 34 pixel bar, tabs of one width (at most 220) packed at the start,
- * the close button at each tab's start, faded ends when they overflow. Adds the ''marble-tabs'' style class.
+ * the close button at each tab's start (see ''TabStyle.LINED''), faded ends when they overflow. Adds the
+ * ''marble-tabs'' style class.
  *
  * The application supplies the buttons beside the tabs through the bar's ''start_action_widget'' (New Tab) and
  * ''end_action_widget'' (Closed Tabs), 16 pixel icons in plain buttons, and its own tooltips and context menu.
