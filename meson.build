@@ -59,11 +59,21 @@ if get_option('granite').contains('9')
 
     places_test = executable(
         'places-test',
-        files('tests/PlacesTest.vala', 'gtk4/Tokyo.vala', 'gtk4/SourceList.vala', 'gtk4/HeaderSplit.vala', 'gtk4/TabBar.vala'),
+        files('tests/PlacesTest.vala', 'gtk4/Tokyo.vala', 'gtk4/SourceList.vala', 'gtk4/HeaderSplit.vala'),
         dependencies: [dependency('gtk4', version: '>= 4.14'), dependency('gee-0.8'),
                        dependency('libadwaita-1', version: '>= 1.4')],
     )
     test('places-9', places_test, timeout: 120, is_parallel: false)
+
+    tab_bar_test = executable(
+        'tab-bar-test',
+        files('tests/TabBarTest.vala', 'gtk4/Tokyo.vala', 'gtk4/TabBar.vala'),
+        dependencies: [dependency('gtk4', version: '>= 4.14'), dependency('granite-9'),
+                       dependency('libadwaita-1', version: '>= 1.4')],
+        vala_args: ['-D', 'HAVE_GRANITE'],
+    )
+    test('tab-bar-9', tab_bar_test, timeout: 120, is_parallel: false)
+    test('tab-bar-granite-9', tab_bar_test, env: {'MARBLE_TEST_GRANITE': '1'}, timeout: 120, is_parallel: false)
 
     # How long the list and column views take with 50,000 items: meson test --benchmark, on a display
     file_rows_bench = executable(

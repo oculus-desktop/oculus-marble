@@ -61,9 +61,13 @@ private const string TAB_CSS = """
         background-color: #ffffff; border-color: #c9c9c9 #d3d3d3 #cfcfcf #d3d3d3;
     }
     tabbar.marble-tabs tab button.tab-close-button {
-        min-width: 16px; min-height: 16px; padding: 0; margin: 0; margin-left: 10px; margin-right: 10px;
+        min-width: 16px; min-height: 16px; padding: 0; margin: 0 6px;
         background: none; box-shadow: none; border: none;
     }
+    /* The title's room on the side away from the close button; libadwaita gives it 4 pixels more */
+    tabbar.marble-tabs.marble-close-end tab { padding-left: 6px; }
+    tabbar.marble-tabs.marble-close-start tab { padding-right: 6px; }
+    tabbar.marble-tabs.marble-close-end .pinned tab, tabbar.marble-tabs.marble-close-start .pinned tab { padding: 0; }
     tabbar.marble-tabs tab button.tab-close-button > image { -gtk-icon-size: 16px; }
 
     /* The strip's cut-off ends fade out */
@@ -92,7 +96,6 @@ private const string LINED_TAB_CSS = """
     }
     /* The desktop theme's tabs: the outline is a shadow around the tab, so it sits a pixel in from the 1px border's place */
     tabbar.marble-tabs.marble-lined tab { margin: 2px 1px; border: none; }
-    tabbar.marble-tabs.marble-lined tab button.tab-close-button { margin-left: 6px; margin-right: 14px; }
     tabbar.marble-tabs.marble-lined .pinned tab { min-width: 32px; }
     tabbar.marble-tabs.marble-lined tab .tab-indicator { margin-right: 2px; }
     tabbar.marble-tabs.marble-lined tabbox > separator {
@@ -148,10 +151,7 @@ private const string LINED_TAB_CSS = """
 public enum TabStyle {
     /** A file manager's */
     PLAIN,
-    /**
-     * A browser's: lines under the header bar and between tabs, narrow pinned tabs, and the close button on the side
-     * of the window's own
-     */
+    /** A browser's: lines under the header bar and between tabs, and narrow pinned tabs */
     LINED
 }
 
@@ -203,17 +203,20 @@ private class TabBarFollower : Object {
         }
     }
 
-    // An inverted bar has the close button at each tab's start. A lined bar puts it at the end when the window's
-    // close button is on the right.
+    // An inverted bar has the close button at each tab's start. It goes to the end when the window's close button is
+    // on the right. CSS cannot see which, so a class says it.
     private void update_close_side () {
         var widget = (Adw.TabBar?) bar.get ();
-        if (widget == null || !widget.has_css_class ("marble-lined")) {
+        if (widget == null) {
             return;
         }
 
         var layout = widget.get_settings ().gtk_decoration_layout ?? "";
         var colon = layout.index_of_char (':');
-        widget.inverted = colon < 0 || !("close" in layout.substring (colon + 1));
+        var at_end = colon >= 0 && "close" in layout.substring (colon + 1);
+        widget.inverted = !at_end;
+        widget.remove_css_class (at_end ? "marble-close-start" : "marble-close-end");
+        widget.add_css_class (at_end ? "marble-close-end" : "marble-close-start");
     }
 
     private void watch_view () {
@@ -273,8 +276,8 @@ private static bool tab_css_added = false;
 
 /**
  * Gives an Adw.TabBar a file manager's tabs: a 34 pixel bar, tabs of one width (at most 220) packed at the start,
- * the close button at each tab's start (see ''TabStyle.LINED''), faded ends when they overflow. Adds the
- * ''marble-tabs'' style class.
+ * the close button on the side of the window's own, faded ends when they overflow. Adds the ''marble-tabs'' style
+ * class.
  *
  * The application supplies the buttons beside the tabs through the bar's ''start_action_widget'' (New Tab) and
  * ''end_action_widget'' (Closed Tabs), 16 pixel icons in plain buttons, and its own tooltips and context menu.
@@ -291,7 +294,6 @@ public void style_tab_bar (Adw.TabBar bar, TabStyle style = TabStyle.PLAIN) {
 
     bar.autohide = false;
     bar.expand_tabs = false;
-    bar.inverted = true;
     bar.add_css_class ("marble-tabs");
     if (style == TabStyle.LINED) {
         bar.add_css_class ("marble-lined");
