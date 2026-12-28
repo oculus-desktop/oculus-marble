@@ -1,0 +1,129 @@
+* Mon Dec 28 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-20
+- fix: tabs keep their close button on the window's side, with room around it
+
+* Mon Dec 28 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-19
+- fix: a single click on a folder's icon opens it in the icon view
+- Tab bar: a lined bar's close button follows the window's, and Tokyo colours the disabled end button
+
+* Mon Dec 28 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-18
+- fix: free a window closed while its navigation bar is being edited
+
+* Mon Dec 28 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-17
+- fix: take the rename field away only once GTK has moved the keyboard
+- Merge branch 'main' of github.com:oculus-desktop/oculus-marble into feat/file-views
+- fix: file views define the colours they name on a plain GTK theme
+- Marble file views: follow the Tokyo desktop theme
+- Merge remote-tracking branch 'origin/main' of /var/home/justin/Sources/oculus-desktop/oculus-marble into feat/file-views
+- Marble file views: rubberband from a row, crumbs-only bar, filled compact grid
+- More of the theme's lists and grids: tooltips, row menus, pixel fixes
+- Options for an app that keeps the theme's look in the file views
+- Match the browser's bar and tabs to the desktop theme pixel for pixel
+- NavigationBar: a flat browser look and the hooks a browser needs; a lined tab style
+- follow_window_controls: allow one header at a time
+- Merge branch 'main' into feat/file-views
+- Files views: grey grid selection after a click; lay view text out with hinted metrics
+- Files views: dark colours, dark breadcrumb chevrons, trim padded column texts
+- fix: list columns narrow again when a text gets shorter
+- feat: drag refusal, pinned items and quiet selection in SourceList; double-click to open, sort and selection reports
+- feat: ask drops, drop positions, expansion reports and a folders-first choice in the file views
+- feat: NavigationBar.fill_header, for a file manager's path bar
+- fix: the navigation bar's width in a header, centred or grown toward the start as the reference's
+- fix: the navigation bar as the desktop theme draws it, in the system's accent
+
+* Mon Dec 28 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-16
+- fix: let the theme draw the chosen settings tab
+
+* Sun Dec 27 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-15
+- fix: under Tokyo nothing casts a shadow, and focus is drawn as Omarchy draws it
+- fix: Tokyo is flat, with no bevels or shadows on its controls
+- feat: Marble.DesktopTheme, the chosen desktop theme for colours an app draws itself
+
+* Sun Dec 27 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-14
+- feat: Marble flat page, sidebar and layout widgets that themes can turn to glass
+
+* Sun Dec 27 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-13
+- fix: keep a header menu's headings readable under Stained Glass
+
+* Sun Dec 27 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-12
+- feat: Marble.Contractor, the system's file actions with their submenus
+
+* Sat Dec 26 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-11
+- feat: coloured header bars (Marble.Brand) that ask the shell for readable text
+
+* Sat Dec 26 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-10
+- feat: ask for JSON by schema, pick the best chat model, flush source list items
+
+* Sat Dec 26 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-9
+- test: a window fixture for the ask finalize cases
+
+* Sat Dec 26 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-8
+- test: use the GTestUtils assertions instead of plain assert()
+
+* Fri Dec 25 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-7
+- feat: ai-ask, a shared icon for Ask buttons
+
+* Fri Dec 25 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-6
+- build: ship a .deps file with each vapi
+
+* Fri Dec 25 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-5
+- ci: release a package when main is green
+- ci: run tests on pushes to main and pull requests
+
+* Fri Dec 25 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-4
+- Marble.StackSwitcher, and a SettingsView that works inside a settings plug
+
+* Fri Dec 25 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-3
+- Marble.SettingsView: settings pages with accent tabs and search, used by Oculus Web
+
+* Fri Dec 25 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-2
+- A source list can open an item's menu without selecting the item
+
+* Fri Dec 25 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-1
+- Versioned with the platform from now on. Marble.SourceList, the source list Code and Mail share, for GTK 4
+
+* Thu Dec 24 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 1.6.0-1
+- A short-summary model can be picked (neural processor first), and a request can turn reasoning off and cap the answer
+
+* Thu Dec 24 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 1.5.1-1
+- Free the Ask panel, its model switcher and its cards once an app discards them
+
+* Thu Dec 24 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 1.5.0-1
+- Apps may allow longer tool runs; keep a model's reasoning between tool steps
+
+* Thu Dec 24 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 1.4.4-1
+- The Ask panel asks the model service for nothing while AI is turned off
+
+* Thu Dec 24 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 1.4.3-1
+- InstallWatch and InstallView follow a model install that runs in the service, and a model that is installing is no longer reported as not installed
+
+* Thu Dec 24 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 1.4.2-1
+- Tool packs for page, terminal, files, settings and create; the no-app-actions lint ships in the devel package so apps can run it
+
+* Wed Dec 23 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 1.4.0-1
+- Model switcher and consent sheet in the Ask panel; requests tell the service who asks, what was agreed and when content is private
+
+* Wed Dec 23 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 1.3.0-1
+- Tools for AI actions: tiers, permissions, packs and tool cards in the Ask panel; accepted () stays for apps that are not migrated yet
+
+* Wed Dec 23 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 1.2.4-1
+- The Ask panel hides while Family's AI lock holds the account's AI features back
+
+* Wed Dec 23 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 1.2.3-1
+- The models client says when a completion ran out of tokens (complete_marked)
+
+* Wed Dec 23 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 1.2.2-1
+- The Ask panel says when the model is small, and no longer lets a closed pane take width from its window
+
+* Wed Dec 23 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 1.2.1-1
+- The prompts that point to the page call it AI Settings
+
+* Wed Dec 23 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 1.2.0-1
+- ModelsClient: find_completion_model and complete (fill-in-the-middle) for inline code completions
+
+* Wed Dec 23 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 1.1.0-1
+- AiGate: apps hide every AI feature when AI is turned off (com.oculusdesktop.ai); AskPanel follows it
+- ModelsClient: is_enabled and is_turned_off
+
+* Tue Dec 22 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 1.0.0-1
+- First package: the model service client and the Ask panel for Granite 9
+
