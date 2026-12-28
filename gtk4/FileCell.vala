@@ -257,6 +257,7 @@ public class FileCell : Gtk.Widget {
     """;
 
     static construct {
+        add_fallback_colors ();
         var display = Gdk.Display.get_default ();
         if (display != null) {
             var css = new Gtk.CssProvider ();

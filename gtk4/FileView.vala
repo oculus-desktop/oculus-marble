@@ -134,6 +134,35 @@ internal Gdk.DragAction asked (Gdk.DragAction action, Gdk.DragAction offered) {
     return action != 0 && (action & offered) == 0 && (offered & Gdk.DragAction.ASK) != 0 ? Gdk.DragAction.ASK : action;
 }
 
+/**
+ * The colours the views' style sheets name, for a theme that lacks them. Granite's names are made from libadwaita's,
+ * and libadwaita's from GTK's own, since a plain GTK theme has neither and text in an undefined colour is white.
+ * A theme's own definitions win over these
+ */
+private const string FALLBACK_COLORS = """
+    @define-color view_bg_color @theme_base_color;
+    @define-color view_fg_color @theme_text_color;
+    @define-color accent_bg_color @theme_selected_bg_color;
+    @define-color accent_color @theme_selected_bg_color;
+    @define-color base_color @view_bg_color;
+    @define-color text_color @view_fg_color;
+    @define-color selected_bg_color alpha(@accent_bg_color, 0.25);
+    @define-color selected_fg_color @view_fg_color;
+""";
+
+private bool fallback_colors_added = false;
+
+/** Every view and cell calls this, as any of them may be the first an application makes */
+internal void add_fallback_colors () {
+    var display = Gdk.Display.get_default ();
+    if (display != null && !fallback_colors_added) {
+        fallback_colors_added = true;
+        var names = new Gtk.CssProvider ();
+        names.load_from_string (FALLBACK_COLORS);
+        Gtk.StyleContext.add_provider_for_display (display, names, Gtk.STYLE_PROVIDER_PRIORITY_FALLBACK);
+    }
+}
+
 /** Marks a view "dark-scheme" while its text is light, whichever way the application asked for a dark style */
 internal void follow_scheme (Gtk.Widget widget) {
     var color = widget.get_color ();

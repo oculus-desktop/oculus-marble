@@ -211,25 +211,15 @@ public class FileGrid : Gtk.Widget, FileView {
     """;
 
     static construct {
+        add_fallback_colors ();
         var css = new Gtk.CssProvider ();
         css.load_from_string (CSS);
         var display = Gdk.Display.get_default ();
         if (display != null) {
             Gtk.StyleContext.add_provider_for_display (display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
-            // For stylesheets that name their colours as libadwaita does; a theme's own definitions win over these
-            var names = new Gtk.CssProvider ();
-            names.load_from_string (FALLBACK_COLORS);
-            Gtk.StyleContext.add_provider_for_display (display, names, Gtk.STYLE_PROVIDER_PRIORITY_FALLBACK);
         }
         Tokyo.add_rules (TOKYO_CSS);
     }
-
-    private const string FALLBACK_COLORS = """
-        @define-color base_color @view_bg_color;
-        @define-color text_color @view_fg_color;
-        @define-color selected_bg_color alpha(@accent_bg_color, 0.25);
-        @define-color selected_fg_color @view_fg_color;
-    """;
 
     // Colours are Granite's (its custom properties), or else the theme's named colours. Everything that could move a
     // cell is set to nothing here, so that no theme's spacing adds to the fixed geometry. The hidden look takes a channel

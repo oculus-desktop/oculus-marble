@@ -263,6 +263,7 @@ public abstract class FileRows : Gtk.Widget, FileView {
     """;
 
     static construct {
+        add_fallback_colors ();
         var display = Gdk.Display.get_default ();
         if (display != null) {
             var css = new Gtk.CssProvider ();
