@@ -808,6 +808,82 @@ private void test_list_double_click_to_open () {
     assert_cmpstr (l.log, CompareOperator.EQ, "open folder a false;");
 }
 
+/** The middle of an item's icon or name, in its view's coordinates */
+private void point_on (Marble.FileRows view, uint position, bool icon, out double x, out double y) {
+    var cell = view.get_cell (position);
+    Graphene.Rect bounds = {};
+    assert_true (cell.compute_bounds (view, out bounds));
+    var rect = icon ? cell.get_icon_rect () : cell.get_name_rect ();
+    x = bounds.origin.x + rect.origin.x + rect.size.width / 2;
+    y = bounds.origin.y + rect.origin.y + rect.size.height / 2;
+    int hit_position;
+    var hit = view.hit_test (x, y, out hit_position);
+    assert_true (hit == (icon ? Marble.FileHit.ICON : Marble.FileHit.NAME));
+    assert_cmpint (hit_position, CompareOperator.EQ, (int) position);
+}
+
+private void click_at (Marble.FileRows view, double x, double y, int count = 1) {
+    view.press (1, count, x, y, 0);
+    view.release (1, x, y);
+    view.stop_band ();
+}
+
+private void test_list_folder_icon_and_name () {
+    spin ();
+    bool[] icons = { true, false };
+    foreach (var icon in icons) {
+        double x, y;
+        point_on (l.list, 0, icon, out x, out y);
+        l.list.single_click_open = true;
+        l.log = "";
+        click_at (l.list, x, y);
+        assert_cmpstr (l.log, CompareOperator.EQ, "open folder a false;");
+        click_at (l.list, x, y, 2);
+        assert_cmpstr (l.log, CompareOperator.EQ, "open folder a false;");
+
+        l.list.single_click_open = false;
+        l.list.unselect_all ();
+        l.log = "";
+        click_at (l.list, x, y);
+        assert_cmpstr (l.log, CompareOperator.EQ, "");
+        assert_cmpstr (l.selected (), CompareOperator.EQ, "folder a,");
+        click_at (l.list, x, y, 2);
+        assert_cmpstr (l.log, CompareOperator.EQ, "open folder a false;");
+    }
+}
+
+private void test_columns_folder_icon_and_name () {
+    bool[] icons = { true, false };
+    foreach (var icon in icons) {
+        c.close ();
+        c = new ColumnsFixture ();
+        double x, y;
+        point_on (c.columns.columns[0], 0, icon, out x, out y);
+        c.log = "";
+        click_at (c.columns.columns[0], x, y);
+        spin (60);
+        assert_cmpstr (c.log, CompareOperator.EQ, "folder folder a;");
+        assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 2);
+        // The second click of a double click enters the folder that the first opened
+        click_at (c.columns.columns[0], x, y, 2);
+        spin (60);
+        assert_cmpstr (c.log, CompareOperator.EQ, "folder folder a;open folder a false;");
+        assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 2);
+
+        c.close ();
+        c = new ColumnsFixture ();
+        c.columns.single_click_open = false;
+        point_on (c.columns.columns[0], 0, icon, out x, out y);
+        c.log = "";
+        click_at (c.columns.columns[0], x, y);
+        spin (60);
+        assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 1);
+        click_at (c.columns.columns[0], x, y, 2);
+        spin (60);
+        assert_cmpint ((int) c.columns.columns.length, CompareOperator.EQ, 2);
+    }
+}
+
 private void test_list_hidden_columns () {
     spin ();
     var view = (Gtk.ColumnView) l.list.scrolled.child;
@@ -1585,6 +1661,7 @@ public int main (string[] args) {
     add_list ("widths", (TestFixtureFunc) test_list_widths);
     add_list ("tree", (TestFixtureFunc) test_list_tree);
     add_list ("clicks", (TestFixtureFunc) test_list_clicks);
+    add_list ("folder-icon-and-name", (TestFixtureFunc) test_list_folder_icon_and_name);
     add_list ("hits", (TestFixtureFunc) test_list_hits);
     add_list ("keys", (TestFixtureFunc) test_list_keys);
     add_list ("sorting", (TestFixtureFunc) test_list_sorting);

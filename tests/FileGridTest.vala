@@ -301,8 +301,8 @@ private void test_clicks () {
     f.click (8, 60, 40, 0, 1, 2);
     f.click (1, 60, 90);
     f.click (1, 60, 90, 0, 1, 2);
-    f.click (2, 60, 40);
-    assert_cmpstr (f.selected (), CompareOperator.EQ, "2");
+    f.click (12, 60, 40);
+    assert_cmpstr (f.selected (), CompareOperator.EQ, "12");
     assert_cmpstr (f.log, CompareOperator.EQ, "open 8 false;open 1 false;");
 
     f.log = "";
@@ -444,7 +444,8 @@ private void test_rubberband () {
     assert_cmpstr (f.selected (), CompareOperator.EQ, "");
     f.grid.stop_band ();
 
-    f.click (1, 60, 40);
+    // Beside the icon, since a click on a folder's icon opens it
+    f.click (1, 3, 50);
     f.grid.press (1, 1, 2, 2, Gdk.ModifierType.CONTROL_MASK);
     f.grid.update_band (150, 60);
     assert_cmpstr (f.selected (), CompareOperator.EQ, "0");
@@ -559,6 +560,57 @@ private void test_double_click_to_open () {
     f.grid.press (1, 2, x, y, 0);
     f.grid.release (1, x, y);
     assert_true ("open 1 false;" in f.log);
+}
+
+/** A folder's icon and its name open with one click, or with a double one when single clicks are off */
+private void test_folder_icon_and_name () {
+    // 60,40 is on the icon, 60,90 on the name, 3,50 on the rest of the cell
+    int[] heights = { 40, 90 };
+    for (int i = 0; i < heights.length; i++) {
+        var y = heights[i];
+        f.grid.single_click_open = true;
+        f.grid.unselect_all ();
+        f.log = "";
+        f.click (1, 60, y);
+        assert_cmpstr (f.log, CompareOperator.EQ, "open 1 false;");
+        assert_cmpstr (f.selected (), CompareOperator.EQ, "");
+
+        // Both clicks of a double click
+        f.log = "";
+        f.click (2, 60, y);
+        f.click (2, 60, y, 0, 1, 2);
+        assert_cmpstr (f.log, CompareOperator.EQ, "open 2 false;");
+
+        // With a key held it only selects
+        f.log = "";
+        f.click (1, 60, y, Gdk.ModifierType.CONTROL_MASK);
+        f.click (3, 60, y, Gdk.ModifierType.SHIFT_MASK);
+        assert_cmpstr (f.log, CompareOperator.EQ, "");
+
+        // A file's still takes a double click
+        f.click (5, 60, y);
+        assert_cmpstr (f.log, CompareOperator.EQ, "");
+        assert_cmpstr (f.selected (), CompareOperator.EQ, "5");
+        f.click (5, 60, y, 0, 1, 2);
+        assert_cmpstr (f.log, CompareOperator.EQ, "open 5 false;");
+
+        f.grid.single_click_open = false;
+        f.grid.unselect_all ();
+        f.log = "";
+        f.click (1, 60, y);
+        assert_cmpstr (f.log, CompareOperator.EQ, "");
+        assert_cmpstr (f.selected (), CompareOperator.EQ, "1");
+        f.click (1, 60, y, 0, 1, 2);
+        assert_cmpstr (f.log, CompareOperator.EQ, "open 1 false;");
+    }
+
+    // The rest of a folder's cell selects
+    f.grid.single_click_open = true;
+    f.grid.unselect_all ();
+    f.log = "";
+    f.click (1, 3, 50);
+    assert_cmpstr (f.log, CompareOperator.EQ, "");
+    assert_cmpstr (f.selected (), CompareOperator.EQ, "1");
 }
 
 private void on_renamed (Marble.FileItem item, string name) {
@@ -821,6 +873,7 @@ public int main (string[] args) {
     add ("rubberband", (TestFixtureFunc) test_rubberband);
     add ("drag-and-drop", (TestFixtureFunc) test_drag_and_drop);
     add ("double-click-to-open", (TestFixtureFunc) test_double_click_to_open);
+    add ("folder-icon-and-name", (TestFixtureFunc) test_folder_icon_and_name);
     add ("rename", (TestFixtureFunc) test_rename);
     add ("model-and-direction", (TestFixtureFunc) test_model_and_direction);
     add ("choices", (TestFixtureFunc) test_choices);

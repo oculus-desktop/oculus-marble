@@ -843,13 +843,13 @@ public class FileGrid : Gtk.Widget, FileView {
         } else if (shift) {
             select_range (position);
         } else if (n_press == 2) {
-            // A folder's name has already opened it
-            if (hit != FileHit.NAME || !single_click_open) {
+            // The first click on a folder's icon or name has opened it already
+            if (!opens_on_click (position, hit)) {
                 activated (item_at (position), false);
             }
         } else {
             press_done = false;
-            if (!model.is_selected (position) && (hit != FileHit.NAME || !single_click_open)) {
+            if (!model.is_selected (position) && !opens_on_click (position, hit)) {
                 select (position);
             }
         }
@@ -884,9 +884,18 @@ public class FileGrid : Gtk.Widget, FileView {
         press_done = true;
         int position;
         var hit = hit_test (x, y, out position);
-        if (single_click_open && position == press_position && hit == FileHit.NAME && press_hit == FileHit.NAME) {
+        if (position == press_position && opens_on_click (position, hit) && opens_on_click (position, press_hit)) {
             activated (item_at (position), false);
         }
+    }
+
+    /** Whether a single click there opens: on a folder's icon or name */
+    private bool opens_on_click (int position, FileHit hit) {
+        if (!single_click_open || (hit != FileHit.ICON && hit != FileHit.NAME)) {
+            return false;
+        }
+        var cell = cell_at (position);
+        return cell != null && is_folder (cell);
     }
 
     /** A point of the grid, in a cell's coordinates */
